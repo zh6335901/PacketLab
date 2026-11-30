@@ -23,11 +23,11 @@ internal static class FragmentCoverageReader
                 lanes.Add(new(index, slice, bytes, scope));
             }
         }
-        if (group.DerivedSlice is { } derived)
+        if (group.Datagram is { PayloadSlice: { } payloadSlice } datagram)
         {
-            var raw = capture.ReadDerived(group);
-            var payload = raw.AsSpan(derived.Start, derived.Length).ToArray();
-            lanes.Add(new(-1, derived, payload, $"{group.DerivedLength} B · {group.DerivedSummary.Name}"));
+            var raw = capture.ReadDerived(datagram);
+            var payload = raw.AsSpan(payloadSlice.Start, payloadSlice.Length).ToArray();
+            lanes.Add(new(-1, payloadSlice, payload, $"{datagram.Length} B · {datagram.Summary.Name}"));
         }
 
         return new(lanes);

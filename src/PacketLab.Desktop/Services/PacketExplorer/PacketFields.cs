@@ -35,11 +35,11 @@ internal sealed partial class PacketFields(byte[] bytes)
         return view.Finish(record.Summary);
     }
 
-    internal static PacketEvidence Reassembled(CaptureIndex capture, FragmentGroup group)
+    internal static PacketEvidence Reassembled(CaptureIndex capture, ReassembledDatagram datagram, int version)
     {
-        var data = capture.ReadDerived(group);
+        var data = capture.ReadDerived(datagram);
         var view = new PacketFields(data);
-        var summary = group.Version == 4
+        var summary = version == 4
             ? view.IPv4(DecodedIPv4.Decode(data), 0)
             : view.IPv6(DecodedIPv6.Decode(data), 0);
 

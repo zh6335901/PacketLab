@@ -1,10 +1,8 @@
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Desktop.Localization;
 using PacketLab.Pcap;
 
 namespace PacketLab.Desktop.Models.PacketExplorer;
 
-[TransportModel]
 internal readonly record struct CaptureRecord(long DataOffset, int Length, uint OriginalLength, CaptureTime Time,
     PacketSummary Summary, PcapNgInterface? Interface, PcapNgPacketKind? Kind, FragmentSlice? Fragment)
 {

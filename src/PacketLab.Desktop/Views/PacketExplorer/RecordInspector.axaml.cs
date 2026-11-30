@@ -11,13 +11,11 @@ using PacketLab.Desktop.Models.PacketExplorer;
 using PacketLab.Desktop.Services.PacketExplorer;
 using PacketLab.Desktop.ViewModels.PacketExplorer;
 using System.ComponentModel;
-using System.Diagnostics.CodeAnalysis;
 using static PacketLab.Desktop.Controls.PacketExplorer.ViewStyle;
 using static PacketLab.Desktop.Services.PacketExplorer.RecordStatus;
 
 namespace PacketLab.Desktop.Views.PacketExplorer;
 
-[SuppressMessage("Design", "PL0001", Justification = "Layout elements exist only for the currently displayed inspector panels.")]
 internal sealed partial class RecordInspector : UserControl
 {
     private readonly List<(CoverageLane Lane, HexView View)> fullViews = [];

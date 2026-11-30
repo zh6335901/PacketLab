@@ -123,7 +123,7 @@ internal readonly record struct RecordStatus(string Label, RecordTone Tone, bool
             details.Add(UIText.Format(Strings.FragmentFlagAndOffset, flag, (fragment.More ? 1 : 0), fragment.Offset));
             if (group is not null)
             {
-                if (group.HasResult && group.DerivedSlice is { } slice)
+                if (group.Datagram is { PayloadSlice: { } slice })
                 {
                     var members = Members(group.Records);
                     details.Add(UIText.Format(Strings.ReassembledPayloadMembers, members, slice.Length));

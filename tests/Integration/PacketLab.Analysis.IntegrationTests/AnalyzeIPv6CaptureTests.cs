@@ -1,6 +1,5 @@
 using PacketLab.Analysis.Pcap;
 using PacketLab.Protocols.IP;
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Pcap;
 using PacketLab.Protocols;
 using PacketLab.Protocols.Ethernet;
@@ -93,10 +92,8 @@ public class AnalyzeIPv6CaptureTests
 
     private sealed record RecordSnapshot(uint CapturedLength, uint OriginalLength,
         string Source, string Destination, ushort EtherType, IPv6Snapshot IPv6);
-    [TransportModel]
     private sealed record IPv6Snapshot(string Kind, IPv6Header? Header = null, PayloadSnapshot? Payload = null,
         int? RequiredLength = null, int? CapturedLength = null, byte? InvalidVersion = null, string? RemainingBytes = null);
-    [TransportModel]
     private sealed record PayloadSnapshot(string Kind, string Bytes, string? TrailingBytes = null,
         uint? DeclaredLength = null, ulong? DeclaredDatagramLength = null, bool? IsDatagramComplete = null);
 

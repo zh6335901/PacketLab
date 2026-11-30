@@ -1,16 +1,13 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Desktop.Localization;
 using PacketLab.Desktop.Models.PacketExplorer;
 using PacketLab.Desktop.Services.PacketExplorer;
 using PacketLab.Protocols.IP.Reassembly;
-using System.Diagnostics.CodeAnalysis;
 using static PacketLab.Desktop.Services.PacketExplorer.RecordStatus;
 
 namespace PacketLab.Desktop.ViewModels.PacketExplorer;
 
-[SuppressMessage("Design", "PL0001", Justification = "Evidence, coverage and the optional expanded comparison load independently for the selected record.")]
 internal sealed class RecordInspectorViewModel : ObservableObject
 {
     private const int FullPageSize = 3;
@@ -128,8 +125,8 @@ internal sealed class RecordInspectorViewModel : ObservableObject
 
     private static PacketEvidence ReadEvidence(CaptureIndex current, int record, FragmentGroup? group)
     {
-        if (record < 0 && group is not null)
-            return PacketFields.Reassembled(current, group);
+        if (record < 0 && group?.Datagram is { } datagram)
+            return PacketFields.Reassembled(current, datagram, group.Version);
 
         return PacketFields.Original(current, current.ReadRecord(record));
     }
@@ -167,7 +164,7 @@ internal sealed class RecordInspectorViewModel : ObservableObject
 
     internal void ChooseEvidence(int record, int? offset)
     {
-        if (capture is not { } current)
+        if (capture is not { } current || record < 0 && Record?.Group?.Datagram is null)
             return;
 
         if (Evidence is not { } source || record != source.Record)
@@ -267,8 +264,9 @@ internal sealed class RecordInspectorViewModel : ObservableObject
 
     private static CoverageSummary Summarize(FragmentGroup group, CoverageData data)
     {
-        if (group.HasResult && group.DerivedSlice is { } slice)
-            return new(UIText.Format(Strings.CompleteCoverage, slice.Length), UIText.Format(Strings.ReassembledDatagramSummary, group.DerivedLength, group.DerivedSummary.Transport), RecordTone.Good);
+        if (group.Datagram is { PayloadSlice: { } slice } datagram)
+            return new(UIText.Format(Strings.CompleteCoverage, slice.Length),
+                UIText.Format(Strings.ReassembledDatagramSummary, datagram.Length, datagram.Summary.Transport), RecordTone.Good);
         if (group.Status == IpReassemblyStatus.Conflict && data.Overlap.Count > 0)
         {
             var same = data.Identical ? Strings.OverlapIdenticalBytes : Strings.OverlapDifferentBytes;
@@ -349,7 +347,9 @@ internal sealed class RecordInspectorViewModel : ObservableObject
     }
 
     private static byte[][] ReadLaneBytes(CaptureIndex index, FragmentGroup group, IEnumerable<CoverageLane> lanes) =>
-        lanes.Select(lane => lane.Derived ? index.ReadDerived(group) : index.ReadBytes(index.ReadRecord(lane.Record))).ToArray();
+        lanes.Select(lane => lane.Derived
+            ? index.ReadDerived(group.Datagram ?? throw new InvalidOperationException("The coverage lane requires a reassembled datagram."))
+            : index.ReadBytes(index.ReadRecord(lane.Record))).ToArray();
 
     private static bool IsReadFailure(Exception exception) => exception is IOException or UnauthorizedAccessException or ObjectDisposedException;
 }
@@ -364,6 +364,5 @@ internal sealed record FragmentCoverage(FragmentGroup Group, CoverageData Data, 
 internal sealed record CoverageSummary(string Title, string Message, RecordTone Tone);
 internal sealed record FullBytePage(CoverageLane[] Lanes, byte[][] Dumps, int FirstIndex, string Caption, bool HasPages);
 
-[TransportModel]
 internal sealed record ByteSelection(PacketField? Field, int? Exact, int? Payload, string Name, string Range, string Raw,
     string Value, string? Location);

@@ -1,15 +1,12 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Desktop.Localization;
 using PacketLab.Desktop.Models.PacketExplorer;
 using PacketLab.Desktop.Services.PacketExplorer;
 using PacketLab.Desktop.ViewModels.Shell;
-using System.Diagnostics.CodeAnalysis;
 
 namespace PacketLab.Desktop.ViewModels.PacketExplorer;
 
-[SuppressMessage("Design", "PL0001", Justification = "The active capture, pending operations and metadata popup have independent lifetimes.")]
 internal sealed class ExplorerViewModel : ObservableObject, IDisposable
 {
     private readonly Func<Task<string?>> chooseFile;
@@ -334,7 +331,6 @@ internal sealed class ExplorerViewModel : ObservableObject, IDisposable
     }
 }
 
-[TransportModel]
 internal sealed record ExplorerHeader(bool HasRecords, string File, string Format, string Count, string Groups,
     string Diagnostics, string Footer, string? Error, string LandingTitle, string LandingHint, string LandingAction)
 {
