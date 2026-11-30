@@ -4,8 +4,6 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
-PL0001 | Design | Warning | Possible implicit states
-PL0002 | Design | Warning | Observed state combinations are not protected
 PL0004 | Readability | Warning | Nested conditional expression
 PL0005 | Readability | Warning | Computed arguments share a line
 PL0006 | Readability | Warning | Multiple assignments in one step

@@ -276,26 +276,23 @@ internal sealed class CaptureIndex : IDisposable
             return;
         }
 
-        var offset = 0L;
-        var length = 0;
-        FragmentSlice? slice = null;
-        var summary = default(PacketSummary);
+        ReassembledDatagram? datagram = null;
         if (update.Packet is { } packet)
         {
             var spool = derivedFile.Value;
-            offset = spool.Position;
-            length = packet.Bytes.Length;
+            var offset = spool.Position;
             spool.Write(packet.Bytes.Span);
-            slice = ResultSlice(packet, members);
-            summary = packet.Decoding.Value switch
+            var slice = ResultSlice(packet, members);
+            var summary = packet.Decoding.Value switch
             {
                 IPv4DecodeResult { Value: DecodedIPv4 ipv4 } => PacketSummary.FromIPv4(ipv4),
                 IPv6DecodeResult { Value: DecodedIPv6 ipv6 } => PacketSummary.FromIPv6(ipv6),
                 _ => default
             };
+            datagram = new(offset, packet.Bytes.Length, summary, slice);
         }
         var group = new FragmentGroup(update.IpVersion, update.Identification, members, update.Status, update.Reason,
-            update.Reassembly.DiagnosticCode, offset, length, slice, summary);
+            update.Reassembly.DiagnosticCode, datagram);
         groups[key] = group;
         if (update.Status is IpReassemblyStatus.Pending or IpReassemblyStatus.Duplicate)
             groupByRecord[members[^1]] = key;
@@ -363,10 +360,10 @@ internal sealed class CaptureIndex : IDisposable
 
     internal byte[] ReadBytes(CaptureRecord record) => ReadAt(file, record.DataOffset, record.Length);
 
-    internal byte[] ReadDerived(FragmentGroup group)
+    internal byte[] ReadDerived(ReassembledDatagram datagram)
     {
         lock (gate)
-            return ReadAt(derivedFile.Value.SafeFileHandle, group.DerivedOffset, group.DerivedLength);
+            return ReadAt(derivedFile.Value.SafeFileHandle, datagram.DataOffset, datagram.Length);
     }
 
     internal byte[] ReadFragment(CaptureRecord record, int maxLength)

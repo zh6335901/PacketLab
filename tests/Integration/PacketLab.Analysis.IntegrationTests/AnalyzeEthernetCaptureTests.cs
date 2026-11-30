@@ -1,5 +1,4 @@
 using PacketLab.Analysis.Pcap;
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Pcap;
 using PacketLab.Protocols;
 using PacketLab.Protocols.Arp;
@@ -40,7 +39,6 @@ public class AnalyzeEthernetCaptureTests
 
     private sealed record RecordSnapshot(PcapTimestamp Timestamp, uint CapturedLength, uint OriginalLength,
         string Bytes, EthernetSnapshot Ethernet);
-    [TransportModel]
     private sealed record EthernetSnapshot(string Kind, string? Source = null, string? Destination = null,
         ushort? EtherType = null, ushort? Length = null, ushort? InvalidLengthOrType = null,
         int? CapturedHeaderLength = null, string RemainingBytes = "", int? RequiredArpHeaderLength = null,

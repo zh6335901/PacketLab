@@ -5,7 +5,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Desktop.Localization;
 using PacketLab.Desktop.Models.PacketExplorer;
 using System.Globalization;
@@ -76,7 +75,6 @@ internal sealed class HexView : Grid
     }
 }
 
-[TransportModel]
 internal readonly record struct HexSelection(ByteRange? Range, int? Exact);
 
 internal sealed class HexSurface : Control

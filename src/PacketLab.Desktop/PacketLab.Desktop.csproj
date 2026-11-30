@@ -22,7 +22,6 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
     <PackageReference Include="SmoothScroll.Avalonia" Version="12.0.0.15" />
     <ProjectReference Include="../PacketLab.Analysis/PacketLab.Analysis.csproj" />
-    <ProjectReference Include="../../analyzers/PacketLab.Analyzers.Annotations/PacketLab.Analyzers.Annotations.csproj" />
     <InternalsVisibleTo Include="PacketLab.Desktop.E2ETests" />
   </ItemGroup>
   <Target Name="GenerateLocalizationForDesignTime"

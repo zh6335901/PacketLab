@@ -1,7 +1,6 @@
 <Solution>
   <Folder Name="/analyzers/">
     <Project Path="analyzers/PacketLab.Analyzers/PacketLab.Analyzers.csproj" />
-    <Project Path="analyzers/PacketLab.Analyzers.Annotations/PacketLab.Analyzers.Annotations.csproj" />
     <Project Path="analyzers/PacketLab.Testing.Analyzers/PacketLab.Testing.Analyzers.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">

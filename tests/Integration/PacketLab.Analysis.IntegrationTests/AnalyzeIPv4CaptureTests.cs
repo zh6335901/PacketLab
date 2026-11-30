@@ -1,5 +1,4 @@
 using PacketLab.Analysis.Pcap;
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Pcap;
 using PacketLab.Protocols;
 using PacketLab.Protocols.Ethernet;
@@ -45,7 +44,6 @@ public class AnalyzeIPv4CaptureTests
     private sealed record HeaderSnapshot(byte Version, byte Ihl, byte Dscp, byte Ecn, ushort TotalLength,
         ushort Identification, byte Flags, ushort FragmentOffset, byte Ttl, byte Protocol, ushort HeaderChecksum,
         IPv4Address Source, IPv4Address Destination, string Options);
-    [TransportModel]
     private sealed record IPv4Snapshot(string Kind, IPv4ChecksumStatus ChecksumStatus, HeaderSnapshot? Header = null,
         string? Payload = null, string? TrailingBytes = null, bool? IsDatagramComplete = null,
         int? RequiredLength = null, int? CapturedLength = null, ushort? InvalidTotalLength = null,

@@ -3,7 +3,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using PacketLab.Analyzers.Annotations;
 using PacketLab.Desktop.Localization;
 using PacketLab.Desktop.Models.PacketExplorer;
 using PacketLab.Desktop.Services.PacketExplorer;
@@ -11,7 +10,6 @@ using static PacketLab.Desktop.Controls.PacketExplorer.ViewStyle;
 
 namespace PacketLab.Desktop.Controls.PacketExplorer;
 
-[TransportModel]
 internal readonly record struct CoverageHighlights(int? SelectedOffset, (int Lane, int? Offset)? Hover);
 
 internal sealed class CoverageMatrix : Control
