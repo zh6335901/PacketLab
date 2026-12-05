@@ -1302,4 +1302,16 @@
   <data name="ZeroChecksumNotAllowed" xml:space="preserve">
     <value>此上下文禁止零校验和</value>
   </data>
+  <data name="PriorityTag" xml:space="preserve">
+    <value>0 · 优先级标签</value>
+  </data>
+  <data name="ReservedVid" xml:space="preserve">
+    <value>4095 · 保留</value>
+  </data>
+  <data name="VlanTagLimit" xml:space="preserve">
+    <value>VLAN 标签数量上限（{0}）</value>
+  </data>
+  <data name="ExceedsDeclaredLength" xml:space="preserve">
+    <value>首部超出声明长度</value>
+  </data>
 </root>

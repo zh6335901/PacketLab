@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 
 namespace PacketLab.Protocols.Ethernet;
 
@@ -10,38 +11,98 @@ public readonly record struct MacAddress(byte Octet0, byte Octet1, byte Octet2, 
     public override string ToString() => $"{Octet0:X2}:{Octet1:X2}:{Octet2:X2}:{Octet3:X2}:{Octet4:X2}:{Octet5:X2}";
 }
 
-public sealed record EthernetFrame(MacAddress Destination, MacAddress Source, ushort EtherType, ReadOnlyMemory<byte> RemainingBytes);
+public enum VlanIdKind { Network, PriorityTag, Reserved }
+
+public readonly record struct VlanTag(ushort Tpid, ushort Tci)
+{
+    public int Pcp => Tci >> 13;
+    public bool Dei => (Tci & 0x1000) != 0;
+    public int Vid => Tci & 0x0fff;
+    public VlanIdKind VidKind => Vid switch { 0 => VlanIdKind.PriorityTag, 4095 => VlanIdKind.Reserved, _ => VlanIdKind.Network };
+}
+
+public abstract record EthernetHeader(MacAddress Destination, MacAddress Source, ImmutableArray<VlanTag> Tags)
+{
+    public int FieldOffset => 12 + 4 * Tags.Length;
+}
+
+public sealed record EthernetFrame(MacAddress Destination, MacAddress Source, ImmutableArray<VlanTag> Tags,
+    ushort LengthOrType, ReadOnlyMemory<byte> RemainingBytes) : EthernetHeader(Destination, Source, Tags)
+{
+    public ushort? EtherType => LengthOrType >= 1536 ? LengthOrType : null;
+    public ushort? DeclaredLength => LengthOrType <= 1500 ? LengthOrType : null;
+    public int DataOffset => FieldOffset + 2;
+    public ReadOnlyMemory<byte> ClientData => DeclaredLength is { } length
+        ? RemainingBytes[..Math.Min(length, RemainingBytes.Length)] : RemainingBytes;
+    public ReadOnlyMemory<byte> TrailingBytes => RemainingBytes[ClientData.Length..];
+    public bool IsDataTruncated => DeclaredLength > RemainingBytes.Length;
+}
+
+public enum VlanStopReason { IncompleteTci, IncompleteLengthOrType, TagLimit }
 
 public union EthernetParseResult(EthernetFrame, EthernetParseResult.IncompleteHeader,
-    EthernetParseResult.Ieee8023Length, EthernetParseResult.InvalidLengthOrType)
+    EthernetParseResult.VlanStop, EthernetParseResult.InvalidLengthOrType)
 {
     public sealed record IncompleteHeader(ReadOnlyMemory<byte> RemainingBytes)
     {
         public int CapturedLength => RemainingBytes.Length;
+        public MacAddress? Destination => CapturedLength >= 6 ? MacAddress.Read(RemainingBytes.Span) : null;
+        public MacAddress? Source => CapturedLength >= 12 ? MacAddress.Read(RemainingBytes.Span[6..]) : null;
     }
-    public sealed record Ieee8023Length(ushort Length, MacAddress Destination, MacAddress Source, ReadOnlyMemory<byte> RemainingBytes);
-    public sealed record InvalidLengthOrType(ushort Value, MacAddress Destination, MacAddress Source, ReadOnlyMemory<byte> RemainingBytes);
+
+    public sealed record VlanStop(MacAddress Destination, MacAddress Source, ImmutableArray<VlanTag> Tags,
+        VlanStopReason Reason, ushort? PendingTpid, int Offset, ReadOnlyMemory<byte> RemainingBytes)
+        : EthernetHeader(Destination, Source, Tags)
+    {
+        public int? RequiredLength => Reason == VlanStopReason.TagLimit ? null : 2;
+        public int AvailableLength => RemainingBytes.Length;
+    }
+
+    public sealed record InvalidLengthOrType(ushort Value, MacAddress Destination, MacAddress Source,
+        ImmutableArray<VlanTag> Tags, ReadOnlyMemory<byte> RemainingBytes) : EthernetHeader(Destination, Source, Tags);
 }
 
 public static class EthernetParser
 {
+    public const int MaxTags = 32;
+
     public static EthernetParseResult Parse(ReadOnlyMemory<byte> data)
     {
-        const int headerLength = 14;
-        if (data.Length < headerLength)
+        if (data.Length < 14)
             return new EthernetParseResult.IncompleteHeader(data);
 
         var bytes = data.Span;
-        var field = BinaryPrimitives.ReadUInt16BigEndian(bytes[12..]);
         var destination = MacAddress.Read(bytes);
         var source = MacAddress.Read(bytes[6..]);
-        var remaining = data[headerLength..];
-
-        return field switch
+        var offset = 12;
+        var field = BinaryPrimitives.ReadUInt16BigEndian(bytes[offset..]);
+        ImmutableArray<VlanTag>.Builder? tags = null;
+        while (field is 0x8100 or 0x88a8)
         {
-            <= 1500 => new EthernetParseResult.Ieee8023Length(field, destination, source, remaining),
-            < 0x0600 => new EthernetParseResult.InvalidLengthOrType(field, destination, source, remaining),
-            _ => new EthernetFrame(destination, source, field, remaining)
-        };
+            tags ??= ImmutableArray.CreateBuilder<VlanTag>();
+            if (tags.Count == MaxTags)
+                return new EthernetParseResult.VlanStop(destination, source, tags.ToImmutable(),
+                    VlanStopReason.TagLimit, field, offset, data[offset..]);
+
+            offset += 2;
+            if (bytes.Length - offset < 2)
+                return new EthernetParseResult.VlanStop(destination, source, tags.ToImmutable(),
+                    VlanStopReason.IncompleteTci, field, offset, data[offset..]);
+
+            var tci = BinaryPrimitives.ReadUInt16BigEndian(bytes[offset..]);
+            tags.Add(new(field, tci));
+            offset += 2;
+            if (bytes.Length - offset < 2)
+                return new EthernetParseResult.VlanStop(destination, source, tags.ToImmutable(),
+                    VlanStopReason.IncompleteLengthOrType, null, offset, data[offset..]);
+
+            field = BinaryPrimitives.ReadUInt16BigEndian(bytes[offset..]);
+        }
+        var chain = tags?.ToImmutable() ?? [];
+        var remaining = data[(offset + 2)..];
+
+        return field is > 1500 and < 1536
+            ? new EthernetParseResult.InvalidLengthOrType(field, destination, source, chain, remaining)
+            : new EthernetFrame(destination, source, chain, field, remaining);
     }
 }

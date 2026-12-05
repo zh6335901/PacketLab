@@ -89,6 +89,35 @@ public class InspectPcapNgReassemblyTests
         await Assert.That(result.Output.Contains("Expired;")).IsFalse();
     }
 
+    [Test]
+    [Arguments(4)]
+    [Arguments(6)]
+    public async Task Tagged_snap_fragments_share_only_their_ordered_vlan_identity(int version)
+    {
+        var (first, tail) = Fragments(version);
+        using var file = new InputFile([.. Section(), .. Interface(),
+            .. Packet(TaggedSnap(first, "88A800648100002A")),
+            .. Packet(TaggedSnap(tail, "88A800658100002A")),
+            .. Packet(TaggedSnap(tail, "88A800648100002B")),
+            .. Packet(TaggedSnap(tail, "88A8B0648100F02A"))]);
+
+        var result = await Run("pcap", "inspect", file.Path);
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Output).Contains("Complete; records=[1,4]");
+        await Assert.That(result.Output).Contains("IncompleteAtEndOfFile; records=[2]");
+        await Assert.That(result.Output).Contains("IncompleteAtEndOfFile; records=[3]");
+        await Assert.That(result.Output).Contains("UDP src port 1234 dst port 53");
+    }
+
+    private static byte[] TaggedSnap(byte[] frame, string tags)
+    {
+        var length = frame.Length - 14 + 8;
+        var headers = Convert.FromHexString($"{tags}{length:X4}AAAA03000000");
+
+        return [.. frame[..12], .. headers, .. frame[12..], 0xca, 0xfe];
+    }
+
     private static (byte[] First, byte[] Tail) Fragments(int version)
     {
         const string firstPayload = "04D20035001800000102030405060708";

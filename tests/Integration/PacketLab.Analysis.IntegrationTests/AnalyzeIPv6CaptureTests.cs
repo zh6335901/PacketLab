@@ -31,7 +31,7 @@ public class AnalyzeIPv6CaptureTests
             var decoding = PcapAnalysis.Decode(reader.Header, analyzed) is EthernetDecodeResult ethernet && ethernet is DecodedEthernet frame ? frame
                 : throw new InvalidOperationException($"Expected IPv6 dispatch for {context}.");
             var actual = new RecordSnapshot(analyzed.CapturedLength, analyzed.OriginalLength,
-                decoding.Frame.Source.ToString(), decoding.Frame.Destination.ToString(), decoding.Frame.EtherType,
+                decoding.Frame.Source.ToString(), decoding.Frame.Destination.ToString(), decoding.Frame.LengthOrType,
                 Snapshot(decoding.Payload is IPv6DecodeResult ip ? ip : throw new InvalidOperationException()));
             snapshots.Add(actual);
         }

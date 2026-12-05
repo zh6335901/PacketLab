@@ -27,7 +27,7 @@ public class AnalyzeIPv4CaptureTests
             var decoding = PcapAnalysis.Decode(reader.Header, packet) is EthernetDecodeResult ethernet && ethernet is DecodedEthernet frame ? frame
                 : throw new InvalidOperationException($"Expected IPv4 dispatch for {context}.");
             var actual = new RecordSnapshot(packet.CapturedLength, packet.OriginalLength,
-                decoding.Frame.Source.ToString(), decoding.Frame.Destination.ToString(), decoding.Frame.EtherType,
+                decoding.Frame.Source.ToString(), decoding.Frame.Destination.ToString(), decoding.Frame.LengthOrType,
                 Snapshot(decoding.Payload is IPv4DecodeResult ip ? ip : throw new InvalidOperationException()));
             snapshots.Add(actual);
         }

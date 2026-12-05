@@ -1302,4 +1302,16 @@ Captured {7} B / original {8} B</value>
   <data name="ZeroChecksumNotAllowed" xml:space="preserve">
     <value>A zero checksum is invalid in this context</value>
   </data>
+  <data name="PriorityTag" xml:space="preserve">
+    <value>0 · Priority tag</value>
+  </data>
+  <data name="ReservedVid" xml:space="preserve">
+    <value>4095 · Reserved</value>
+  </data>
+  <data name="VlanTagLimit" xml:space="preserve">
+    <value>VLAN tag limit ({0})</value>
+  </data>
+  <data name="ExceedsDeclaredLength" xml:space="preserve">
+    <value>Header exceeds declared length</value>
+  </data>
 </root>
