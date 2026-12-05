@@ -35,19 +35,31 @@ public sealed class PacketInspection : IDisposable
     private ImmutableArray<IpReassemblyEvent> AnalyzeEthernet(long recordNumber, DecodedEthernet frame) => frame.Payload.Value switch
     {
         IPv4DecodeResult { Value: DecodedIPv4 { Payload.Value: IPv4FragmentPayload fragment } packet } =>
-            GetReassembly().AddIPv4Fragment(recordNumber, frame.Frame.RemainingBytes, packet, fragment),
-        IPv6DecodeResult { Value: DecodedIPv6 packet } => AnalyzeIPv6(recordNumber, frame.Frame.RemainingBytes, packet),
+            GetReassembly().AddIPv4Fragment(recordNumber, frame.PayloadBytes, packet, fragment, VlanScope(frame)),
+        IPv6DecodeResult { Value: DecodedIPv6 packet } => AnalyzeIPv6(recordNumber, frame, packet),
         _ => []
     };
 
-    private ImmutableArray<IpReassemblyEvent> AnalyzeIPv6(long recordNumber, ReadOnlyMemory<byte> bytes, DecodedIPv6 packet)
+    private ImmutableArray<IpReassemblyEvent> AnalyzeIPv6(long recordNumber, DecodedEthernet frame, DecodedIPv6 packet)
     {
         var extension = packet.Extensions.FirstOrDefault(static header => header.Fragment is not null);
 
         return extension is { Fragment: { } fragment } && packet.Capture is IPv6Payload.KnownLength
-            ? GetReassembly().AddIPv6Fragment(recordNumber, bytes, packet, extension, fragment)
+            ? GetReassembly().AddIPv6Fragment(recordNumber, frame.PayloadBytes, packet, extension, fragment, VlanScope(frame))
             : [];
     }
+
+    // One code unit per tag preserves order and identity while ignoring per-packet PCP and DEI.
+    private static string VlanScope(DecodedEthernet frame) =>
+        string.Create(frame.Frame.Tags.Length, frame.Frame.Tags, static (scope, tags) =>
+        {
+            for (var i = 0; i < tags.Length; i++)
+            {
+                var tag = tags[i];
+                var kind = tag.Tpid == 0x88a8 ? 0x1000 : 0;
+                scope[i] = (char)(kind | tag.Vid);
+            }
+        });
 
     private IpReassemblyAnalyzer GetReassembly() => reassembly ??= CreateReassemblyAt(clock);
 
