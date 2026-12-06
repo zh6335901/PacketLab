@@ -73,10 +73,63 @@ func scroll(_ bounds: CGRect) {
     Thread.sleep(forTimeInterval: 0.6)
 }
 
+// The first ARP frame occupies three rows. Its target IPv4 address starts in
+// column 6 of the final row. Check the four highlighted cells in both the hex
+// and ASCII areas, and the centers of all 16 byte glyphs two rows above.
+func alignedSelection(in url: URL, windowWidth: CGFloat) -> Bool {
+    guard let bitmap = NSBitmapImageRep(contentsOf: url), let cg = bitmap.cgImage else { return false }
+    let w = cg.width, h = cg.height, scale = Double(w) / windowWidth
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    return pixels.withUnsafeMutableBytes { buffer in
+        guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let bytes = buffer.bindMemory(to: UInt8.self)
+        func accent(_ i: Int) -> Bool {
+            abs(Int(bytes[i]) - 118) < 14 && abs(Int(bytes[i + 1]) - 185) < 14 && abs(Int(bytes[i + 2]) - 237) < 14
+        }
+        for y in stride(from: 0, to: h, by: max(1, Int(scale))) {
+            var spans: [Range<Int>] = []
+            var x = 0
+            while x < w {
+                let start = x
+                while x < w && accent(4 * (y * w + x)) { x += 1 }
+                if Double(x - start) >= 20 * scale { spans.append(start..<x) }
+                x += 1
+            }
+            for (hex, ascii) in zip(spans, spans.dropFirst()) {
+                let cell = Double(hex.count) / 4
+                guard cell >= 10 * scale, abs(Double(ascii.count) - 25.25 * scale) <= 2 * scale,
+                      abs(Double(ascii.lowerBound - hex.lowerBound) - (10 * cell + 42.875 * scale)) <= 5 * scale else { continue }
+                let origin = Double(hex.lowerBound) - 6 * cell
+                guard origin >= 0, origin + 16 * cell < Double(w) else { continue }
+                // Find a scanline through the first row with ink near every cell center.
+                for dy in Int(32 * scale)...Int(64 * scale) where y >= dy {
+                    let row = y - dy
+                    let aligned = (0..<16).allSatisfy { col in
+                        let center = Int((origin + (Double(col) + 0.5) * cell).rounded())
+                        let radius = max(2, Int(5 * scale))
+                        return (max(0, center - radius)...min(w - 1, center + radius)).contains { xx in
+                            let i = 4 * (row * w + xx)
+                            return bytes[i] > 140 && bytes[i + 1] > 140 && bytes[i + 2] > 140
+                        }
+                    }
+                    if aligned {
+                        print("16 byte columns, four selected hex cells and four selected ASCII cells; display scale \(scale)")
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+}
+
 func verify() throws {
     let (id, bounds) = try applicationWindow()
     NSRunningApplication(processIdentifier: pid)?.activate(options: [])
-    let heading = chinese ? "记录工作台" : "recordworkbench"
+    let heading = chinese ? "协议字段" : "protocolfields"
     var labels: [Label] = []
     for _ in 0..<8 {
         Thread.sleep(forTimeInterval: 1)
@@ -86,7 +139,7 @@ func verify() throws {
     }
     guard labels.contains(where: { $0.compact.contains(heading) }),
           labels.contains(where: { $0.compact.contains("arp") }) else {
-        throw VerificationError(message: "The localized record workbench and decoded ARP record were not both visible.")
+        throw VerificationError(message: "The localized protocol fields and decoded ARP record were not both visible.")
     }
 
     let target = chinese ? "目标ip" : "targetip"
@@ -100,8 +153,11 @@ func verify() throws {
         }
         labels = try snapshot("hex", id: id)
         let text = labels.map { $0.compact }.joined()
-        if selected && text.contains("192.0.2.2") && text.contains("0026") && text.contains("0029")
-            && text.contains("c0000202") && text.contains("ascii") && text.contains("0020") {
+        // Vision can read the zero in C0 as a capital O at the UI's 11-point font size.
+        let rawBytes = labels.contains { $0.compact.replacingOccurrences(of: "o", with: "0").contains("c0000202") }
+        if selected && rawBytes && text.contains("192.0.2.2") && text.contains("0026") && text.contains("0029")
+            && text.contains("ascii") && text.contains("0020")
+            && alignedSelection(in: output.appendingPathComponent("hex.png"), windowWidth: bounds.width) {
             print("Verified localized PCAP window, hex view and selected ARP target bytes.")
             return
         }
