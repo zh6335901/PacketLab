@@ -95,10 +95,18 @@ func alignedSelection(in url: URL, windowWidth: CGFloat) -> Bool {
             while x < w {
                 let start = x
                 while x < w && accent(4 * (y * w + x)) { x += 1 }
-                if Double(x - start) >= 20 * scale { spans.append(start..<x) }
+                if start < x {
+                    // Adjacent cells can have a one-pixel antialiased seam.
+                    if let last = spans.last, start - last.upperBound <= 2 {
+                        spans[spans.count - 1] = last.lowerBound..<x
+                    } else {
+                        spans.append(start..<x)
+                    }
+                }
                 x += 1
             }
-            for (hex, ascii) in zip(spans, spans.dropFirst()) {
+            let bands = spans.filter { Double($0.count) >= 20 * scale }
+            for (hex, ascii) in zip(bands, bands.dropFirst()) {
                 let cell = Double(hex.count) / 4
                 guard cell >= 10 * scale, abs(Double(ascii.count) - 25.25 * scale) <= 2 * scale,
                       abs(Double(ascii.lowerBound - hex.lowerBound) - (10 * cell + 42.875 * scale)) <= 5 * scale else { continue }
