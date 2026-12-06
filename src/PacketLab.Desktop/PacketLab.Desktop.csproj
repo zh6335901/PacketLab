@@ -24,6 +24,10 @@
     <ProjectReference Include="../PacketLab.Analysis/PacketLab.Analysis.csproj" />
     <InternalsVisibleTo Include="PacketLab.Desktop.E2ETests" />
   </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('linux-'))">
+    <AvaloniaResource Include="Assets/Fonts/*.otf;Assets/Fonts/*.ttf" />
+    <None Update="Assets/Fonts/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <Target Name="GenerateLocalizationForDesignTime"
           BeforeTargets="CoreCompile"
           DependsOnTargets="PrepareResourceNames;CoreResGen"
