@@ -14,4 +14,9 @@ LANG="$locale.UTF-8" LC_ALL="$locale.UTF-8" artifacts/publish/PacketLab.Desktop 
   >"$output/application.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-"$RUNNER_TEMP/verify-window" "$pid" "$language" "$output"
+if ! "$RUNNER_TEMP/verify-window" "$pid" "$language" "$output"; then
+  for log in "$output/application.log" "$output"/*.txt; do
+    if [[ -f "$log" ]]; then cat "$log"; fi
+  done
+  exit 1
+fi

@@ -39,7 +39,7 @@ jobs:
           dotnet publish src/PacketLab.Desktop -c Release -r ${{ matrix.rid }} -o artifacts/publish
           mkdir -p artifacts/evidence
           file artifacts/publish/PacketLab.Desktop | tee artifacts/evidence/binary.txt
-          lipo -verify_arch ${{ matrix.arch }} artifacts/publish/PacketLab.Desktop
+          lipo artifacts/publish/PacketLab.Desktop -verify_arch ${{ matrix.arch }}
           shasum -a 256 artifacts/publish/PacketLab.Desktop tests/TestData/Pcap/arp-little.pcap >> artifacts/evidence/binary.txt
       - name: Build native window verifier
         id: verifier
