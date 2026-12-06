@@ -43,12 +43,21 @@ jobs:
           shasum -a 256 artifacts/publish/PacketLab.Desktop tests/TestData/Pcap/arp-little.pcap >> artifacts/evidence/binary.txt
       - name: Build native window verifier
         id: verifier
-        run: swiftc tests/macOS/VerifyWindow.swift -o "$RUNNER_TEMP/verify-window"
+        run: swiftc -O tests/macOS/VerifyWindow.swift -o "$RUNNER_TEMP/verify-window"
       - name: Open PCAP in English
         run: bash tests/macOS/verify-desktop.sh en-US
       - name: Open PCAP in Simplified Chinese
         if: ${{ !cancelled() && steps.verifier.outcome == 'success' }}
         run: bash tests/macOS/verify-desktop.sh zh-Hans
+      - name: Prepare Chinese window preview
+        if: ${{ !cancelled() && hashFiles('artifacts/evidence/zh-Hans/hex.png') != '' }}
+        run: cp artifacts/evidence/zh-Hans/hex.png artifacts/PacketLab-${{ matrix.rid }}-zh-Hans.png
+      - name: Upload window preview
+        if: ${{ !cancelled() && hashFiles('artifacts/PacketLab-*.png') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/PacketLab-${{ matrix.rid }}-zh-Hans.png
+          archive: false
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

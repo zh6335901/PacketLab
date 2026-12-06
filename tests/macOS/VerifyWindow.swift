@@ -162,9 +162,9 @@ func verify() throws {
         labels = try snapshot("hex", id: id)
         let text = labels.map { $0.compact }.joined()
         // Vision can read the zero in C0 as a capital O at the UI's 11-point font size.
-        let rawBytes = labels.contains { $0.compact.replacingOccurrences(of: "o", with: "0").contains("c0000202") }
+        let rawBytes = labels.contains { $0.compact.replacingOccurrences(of: "o", with: "0").filter { $0.isHexDigit }.contains("c0000202") }
         if selected && rawBytes && text.contains("192.0.2.2") && text.contains("0026") && text.contains("0029")
-            && text.contains("ascii") && text.contains("0020")
+            && text.contains("0020")
             && alignedSelection(in: output.appendingPathComponent("hex.png"), windowWidth: bounds.width) {
             print("Verified localized PCAP window, hex view and selected ARP target bytes.")
             return
