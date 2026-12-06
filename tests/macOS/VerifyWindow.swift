@@ -1,5 +1,6 @@
 // Drive the published application through WindowServer and inspect its rendered pixels.
 import AppKit
+import ImageIO
 import Vision
 
 struct VerificationError: LocalizedError {
@@ -77,7 +78,8 @@ func scroll(_ bounds: CGRect) {
 // column 6 of the final row. Check the four highlighted cells in both the hex
 // and ASCII areas, and the centers of all 16 byte glyphs two rows above.
 func alignedSelection(in url: URL, windowWidth: CGFloat) -> Bool {
-    guard let bitmap = NSBitmapImageRep(contentsOf: url), let cg = bitmap.cgImage else { return false }
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return false }
     let w = cg.width, h = cg.height, scale = Double(w) / windowWidth
     var pixels = [UInt8](repeating: 0, count: w * h * 4)
     return pixels.withUnsafeMutableBytes { buffer in
