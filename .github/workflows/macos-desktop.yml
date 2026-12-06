@@ -1,0 +1,57 @@
+name: macOS desktop verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-desktop.yml'
+      - 'tests/macOS/**'
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Packet Explorer (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            rid: osx-arm64
+            arch: arm64
+          - runner: macos-15-intel
+            rid: osx-x64
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Publish native Packet Explorer
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          dotnet publish src/PacketLab.Desktop -c Release -r ${{ matrix.rid }} -o artifacts/publish
+          mkdir -p artifacts/evidence
+          file artifacts/publish/PacketLab.Desktop | tee artifacts/evidence/binary.txt
+          lipo -verify_arch ${{ matrix.arch }} artifacts/publish/PacketLab.Desktop
+          shasum -a 256 artifacts/publish/PacketLab.Desktop tests/TestData/Pcap/arp-little.pcap >> artifacts/evidence/binary.txt
+      - name: Build native window verifier
+        id: verifier
+        run: swiftc tests/macOS/VerifyWindow.swift -o "$RUNNER_TEMP/verify-window"
+      - name: Open PCAP in English
+        run: bash tests/macOS/verify-desktop.sh en-US
+      - name: Open PCAP in Simplified Chinese
+        if: ${{ !cancelled() && steps.verifier.outcome == 'success' }}
+        run: bash tests/macOS/verify-desktop.sh zh-Hans
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-evidence-${{ matrix.rid }}
+          path: artifacts/evidence/
+          if-no-files-found: warn
