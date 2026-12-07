@@ -2,6 +2,7 @@ using PacketLab.Analysis.Pcap;
 using PacketLab.Pcap;
 using PacketLab.Protocols;
 using PacketLab.Protocols.Arp;
+using PacketLab.Protocols.IP.IPv4;
 using PacketLab.Protocols.Ethernet;
 
 namespace PacketLab.Analysis.IntegrationTests;
@@ -52,11 +53,12 @@ public class AnalyzeEthernetCaptureTests
 
     private static EthernetSnapshot SnapshotEthernet(EthernetDecodeResult result) => result switch
     {
+        DecodedEthernet { Frame.DeclaredLength: { } length } frame => new("Ieee8023Length", frame.Frame.Source.ToString(), frame.Frame.Destination.ToString(),
+            Length: length, RemainingBytes: Hex(frame.Frame.ClientData)),
         DecodedEthernet frame => SnapshotFrame(frame),
         EthernetParseResult.IncompleteHeader incomplete => new("IncompleteHeader",
             CapturedHeaderLength: incomplete.CapturedLength, RemainingBytes: Hex(incomplete.RemainingBytes)),
-        EthernetParseResult.Ieee8023Length length => new("Ieee8023Length", length.Source.ToString(), length.Destination.ToString(),
-            Length: length.Length, RemainingBytes: Hex(length.RemainingBytes)),
+        EthernetParseResult.VlanStop => throw new InvalidOperationException("Unexpected VLAN diagnostic in fixture."),
         EthernetParseResult.InvalidLengthOrType invalid => new("InvalidLengthOrType", invalid.Source.ToString(), invalid.Destination.ToString(),
             InvalidLengthOrType: invalid.Value, RemainingBytes: Hex(invalid.RemainingBytes)),
         null => throw new InvalidOperationException("Uninitialized Ethernet decode result.")
@@ -74,7 +76,7 @@ public class AnalyzeEthernetCaptureTests
                 RequiredArpHeaderLength = incomplete.RequiredLength,
                 ArpRemainingBytes = Hex(incomplete.RemainingBytes)
             },
-            UnsupportedEtherType => snapshot,
+            IPv4DecodeResult { Value: IPv4ParseResult.IncompleteHeader { CapturedLength: 4 } } when frame.Tags is [{ Vid: 42 }] => snapshot,
             _ => throw new InvalidOperationException("Unexpected Ethernet payload in fixture.")
         };
     }
@@ -93,6 +95,6 @@ public class AnalyzeEthernetCaptureTests
         new(PcapTimestamp.FromMicroseconds(4, 0), 14, 14, "00112233445566554433221105DD",
             new("InvalidLengthOrType", "66:55:44:33:22:11", "00:11:22:33:44:55", InvalidLengthOrType: 1501)),
         new(PcapTimestamp.FromMicroseconds(5, 0), 22, 60, "0011223344556655443322118100002A0800ABCD0000",
-            new("Frame", "66:55:44:33:22:11", "00:11:22:33:44:55", EtherType: 0x8100, RemainingBytes: "002A0800ABCD0000"))
+            new("Frame", "66:55:44:33:22:11", "00:11:22:33:44:55", EtherType: 0x0800, RemainingBytes: "ABCD0000"))
     ];
 }

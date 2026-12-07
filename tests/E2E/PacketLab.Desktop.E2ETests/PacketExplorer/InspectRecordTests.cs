@@ -3,12 +3,56 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using PacketLab.Desktop.Models.PacketExplorer;
+using PacketLab.Desktop.ViewModels.PacketExplorer;
+using static PacketLab.Desktop.E2ETests.Fixtures.CaptureFiles;
 using static PacketLab.Desktop.E2ETests.ExplorerTestHost;
 
 namespace PacketLab.Desktop.E2ETests.PacketExplorer;
 
 public sealed class InspectRecordTests
 {
+    [Test]
+    [Arguments("ethernet-vlan-little.pcap")]
+    [Arguments("ethernet-vlan-big.pcap")]
+    [Arguments("ethernet-vlan.pcapng")]
+    public async Task Opening_tagged_records_highlights_the_encapsulation_and_inner_IP_fields(string sample)
+    {
+        var result = await WithExplorer(async window =>
+        {
+            Click(window, GetById<Button>(window, "OpenCaptureButton"));
+            await WaitFor(() => IsRecordSelected(window, 1) && FindRow(window, 2) is not null);
+            Click(window, FindRow(window, 2)!);
+            await WaitFor(() => FindRecordBytes(window, 2) is not null);
+            window.Width = 1752;
+            window.Height = 941;
+            await WaitFor(() => window.Bounds.Width == 1752);
+
+            async Task<PacketField> Select(string layer, string name)
+            {
+                var tab = window.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Content is TextBlock text && text.Text == layer);
+                Click(window, tab);
+                var fields = GetById<StackPanel>(window, "CurrentProtocolFields");
+                var row = fields.GetVisualDescendants().OfType<Button>().Single(button => ReadText(button).Contains(name));
+                Click(window, row);
+                await WaitFor(() => GetById<ContentControl>(window, "ByteSelectionDetails").Content
+                    is ByteSelection { Field: { } selected } && selected.Layer == layer && selected.Name == name);
+
+                return ((ByteSelection)GetById<ContentControl>(window, "ByteSelectionDetails").Content!).Field!;
+            }
+
+            return (Outer: await Select("S-Tag · 1", "VID"), Inner: await Select("C-Tag · 2", "TCI"),
+                Control: await Select("LLC", "Control"), Pid: await Select("SNAP", "PID"), Ttl: await Select("IPv4", "TTL"));
+        }, file: null, chooseFile: _ => Task.FromResult<string?>(Fixture(sample)), culture: "en-US");
+
+        await Assert.That((result.Outer.Value, result.Outer.Range)).IsEqualTo(("100", (ByteRange?)new ByteRange(14, 2)));
+        await Assert.That((result.Inner.Value, result.Inner.Range)).IsEqualTo(("0xB02A", (ByteRange?)new ByteRange(18, 2)));
+        await Assert.That(result.Control.Range).IsEqualTo(new ByteRange(24, 1));
+        await Assert.That(result.Pid.Range).IsEqualTo(new ByteRange(28, 2));
+        await Assert.That(result.Ttl.Range).IsEqualTo(new ByteRange(38, 1));
+    }
+
     [Test]
     [Arguments(1325d, 885d, false)]
     [Arguments(1752d, 941d, true)]

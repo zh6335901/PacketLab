@@ -28,8 +28,8 @@ public class ParseEthernetFrameTests
         var result = EthernetParser.Parse(Convert.FromHexString("00112233445566778899AABB" + hex + "CAFE"));
 
         // Assert
-        var field = result is EthernetParseResult.Ieee8023Length parsed ? parsed : throw new InvalidOperationException("Expected a length field.");
-        await Assert.That(field.Length).IsEqualTo((ushort)length);
+        var field = result is EthernetFrame { DeclaredLength: not null } parsed ? parsed : throw new InvalidOperationException("Expected a length field.");
+        await Assert.That(field.DeclaredLength).IsEqualTo((ushort)length);
         await Assert.That(field.Destination.ToString()).IsEqualTo("00:11:22:33:44:55");
         await Assert.That(field.Source.ToString()).IsEqualTo("66:77:88:99:AA:BB");
         await Assert.That(Convert.ToHexString(field.RemainingBytes.Span)).IsEqualTo("CAFE");
@@ -62,7 +62,7 @@ public class ParseEthernetFrameTests
             var selected = (ushort)(minimum + field.Item % count);
 
             // Act
-            var matches = PreservesFields(selected, mac.Destination.Item, mac.Source.Item, payload);
+            var matches = selected is 0x8100 or 0x88a8 || PreservesFields(selected, mac.Destination.Item, mac.Source.Item, payload);
 
             // Assert
             return matches;
@@ -88,12 +88,12 @@ public class ParseEthernetFrameTests
         // Act
         var (actual, d, s, rest) = EthernetParser.Parse(frame) switch
         {
-            EthernetParseResult.Ieee8023Length item when field <= 1500 =>
-                (item.Length, item.Destination, item.Source, item.RemainingBytes),
+            EthernetFrame item when field <= 1500 && item.DeclaredLength == field =>
+                (item.LengthOrType, item.Destination, item.Source, item.RemainingBytes),
             EthernetParseResult.InvalidLengthOrType item when field is >= 1501 and <= 1535 =>
                 (item.Value, item.Destination, item.Source, item.RemainingBytes),
-            EthernetFrame item when field >= 1536 =>
-                (item.EtherType, item.Destination, item.Source, item.RemainingBytes),
+            EthernetFrame item when field >= 1536 && item.EtherType == field =>
+                (item.LengthOrType, item.Destination, item.Source, item.RemainingBytes),
             _ => throw new InvalidOperationException($"Unexpected Ethernet classification for {field}.")
         };
 
@@ -113,7 +113,7 @@ public class ParseEthernetFrameTests
 
         // Assert
         var frame = result is EthernetFrame ethernet ? ethernet : throw new InvalidOperationException("Expected Ethernet II.");
-        await Assert.That(frame.EtherType).IsEqualTo((ushort)0x8100);
-        await Assert.That(Convert.ToHexString(frame.RemainingBytes.Span)).IsEqualTo("002A0800ABCD0000");
+        await Assert.That(frame.EtherType).IsEqualTo((ushort)0x0800);
+        await Assert.That(Convert.ToHexString(frame.RemainingBytes.Span)).IsEqualTo("ABCD0000");
     }
 }
