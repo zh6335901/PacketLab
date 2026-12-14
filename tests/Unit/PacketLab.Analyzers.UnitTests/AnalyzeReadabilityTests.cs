@@ -230,6 +230,9 @@ public class AnalyzeReadabilityTests
     [Arguments("Read(Read(Read(0)))")]
     [Arguments("Read(Read(Read(Read(0))))")]
     [Arguments("Read(Read((int)(Read(Read(Read(0))))))")]
+    [Arguments("Total(values?.Skip(Read(0)))")]
+    [Arguments("Total((IEnumerable<int>)(values?.Skip(Read(Read(0)))))")]
+    [Arguments("Total(values?.Skip(1)?.Take(Read(0)))")]
     public async Task Three_or_more_directly_nested_calls_report_once(string expression)
     {
         // Act
@@ -258,6 +261,8 @@ public class AnalyzeReadabilityTests
 
     [Test]
     [Arguments("Read(Read(0))")]
+    [Arguments("Total(values?.Skip(1))")]
+    [Arguments("Total(values?.Skip(Read(0))?.Take(1))")]
     [Arguments("Total(values.Distinct())")]
     [Arguments("Total(values.Where(v => v > 0))")]
     [Arguments("Total(values.Where(v => v + 1 > 0))")]
