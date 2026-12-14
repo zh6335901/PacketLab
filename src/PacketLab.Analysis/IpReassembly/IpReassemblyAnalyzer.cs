@@ -43,14 +43,17 @@ public sealed class IpReassemblyAnalyzer : IDisposable
     }
 
     public ImmutableArray<IpReassemblyEvent> AddIPv4Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv4 packet, IPv4FragmentPayload fragment)
+        DecodedIPv4 packet, IPv4FragmentPayload fragment) => AddIPv4Fragment(recordNumber, bytes, packet, fragment, string.Empty);
+
+    public ImmutableArray<IpReassemblyEvent> AddIPv4Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
+        DecodedIPv4 packet, IPv4FragmentPayload fragment, string scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var events = ImmutableArray.CreateBuilder<IpReassemblyEvent>();
-        var existing = reassembler.FindDatagram(packet, fragment);
+        var existing = reassembler.FindDatagram(packet, fragment, scope);
         if (!DiscardAtRecordLimit(existing, recordNumber, events))
         {
-            var update = reassembler.AddIPv4Fragment(bytes, packet, fragment);
+            var update = reassembler.AddIPv4Fragment(bytes, packet, fragment, scope);
             AssociateRecord(update, recordNumber, events);
         }
 
@@ -58,14 +61,17 @@ public sealed class IpReassemblyAnalyzer : IDisposable
     }
 
     public ImmutableArray<IpReassemblyEvent> AddIPv6Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment)
+        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment) => AddIPv6Fragment(recordNumber, bytes, packet, extension, fragment, string.Empty);
+
+    public ImmutableArray<IpReassemblyEvent> AddIPv6Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
+        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment, string scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var events = ImmutableArray.CreateBuilder<IpReassemblyEvent>();
-        var existing = reassembler.FindDatagram(packet, fragment);
+        var existing = reassembler.FindDatagram(packet, fragment, scope);
         if (!DiscardAtRecordLimit(existing, recordNumber, events))
         {
-            var update = reassembler.AddIPv6Fragment(bytes, packet, extension, fragment);
+            var update = reassembler.AddIPv6Fragment(bytes, packet, extension, fragment, scope);
             AssociateRecord(update, recordNumber, events);
         }
 

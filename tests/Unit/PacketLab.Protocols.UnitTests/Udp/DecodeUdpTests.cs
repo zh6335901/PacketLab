@@ -485,7 +485,7 @@ public class DecodeUdpTests
         }).Check(Config.QuickThrowOnFailure);
 
     [Test]
-    [Arguments(0x8100)]
+    [Arguments(0x9100)]
     [Arguments(0x88B5)]
     public async Task Unsupported_ether_types_preserve_the_opaque_payload(ushort etherType)
     {
@@ -510,7 +510,7 @@ public class DecodeUdpTests
             + "4500001C0000000040110000C0000201C63364020000123400080173"), LinkLayerProtocol.Ethernet);
 
         // Assert
-        await Assert.That(result is EthernetDecodeResult ethernet && ethernet is EthernetParseResult.Ieee8023Length).IsTrue();
+        await Assert.That(Ethernet(result).Payload is UndecodedLlc { Reason: LlcOutcome.UnsupportedService }).IsTrue();
     }
 
     private static UdpParseResult Decode(bool ipv6, string bytes, ushort? declared = null) => Udp(Frame(ipv6, bytes, declared));

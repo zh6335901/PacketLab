@@ -4,6 +4,8 @@
     <None Update="Fixtures/*.pcapng" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../TestData/Pcap/record-truncated.pcap" Link="Fixtures/record-truncated.pcap"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../TestData/Pcap/ethernet-vlan-*.pcap;../../TestData/PcapNg/ethernet-vlan.pcapng"
+          Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../../src/PacketLab.Desktop/PacketLab.Desktop.csproj" />
   </ItemGroup>
 </Project>

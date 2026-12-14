@@ -328,11 +328,11 @@ internal sealed class CaptureIndex : IDisposable
         if (first is not { } fragment)
             return null;
 
-        var start = fragment.Start - 14;
+        var start = fragment.Start - fragment.IpStart;
         if (packet.Decoding.Value is IPv6DecodeResult)
             start -= 8;
 
-        return start >= 0 && start <= packet.Bytes.Length ? new(0, start, packet.Bytes.Length - start, false) : null;
+        return start >= 0 && start <= packet.Bytes.Length ? new(0, start, packet.Bytes.Length - start, false, IpStart: 0) : null;
     }
 
     private static FileStream OpenDerivedFile() => new(

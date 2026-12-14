@@ -1,5 +1,5 @@
 Record 1: src 02:00:00:00:00:01 dst FF:FF:FF:FF:FF:FF EtherType 0x0806 (ARP); Incomplete ARP header: expected 8 bytes, captured 0.
 Record 2: Incomplete Ethernet header: expected 14 bytes, captured 3.
-Record 3: Unsupported IEEE 802.3 length encapsulation (length 1500).
-Record 4: Invalid Length/Type field: 0x05DD.
-Record 5: src 66:55:44:33:22:11 dst 00:11:22:33:44:55 EtherType 0x8100
+Record 3: src 66:55:44:33:22:11 dst 00:11:22:33:44:55 IEEE 802.3 length 1500, captured 0 (declared data truncated); incomplete LLC header at offset 14: expected 3 bytes, available 0 (capture truncated)
+Record 4: src 66:55:44:33:22:11 dst 00:11:22:33:44:55 Invalid Length/Type field: 0x05DD.
+Record 5: src 66:55:44:33:22:11 dst 00:11:22:33:44:55 C-Tag TPID 0x8100 TCI 0x002A PCP 0 DEI 0 VID 42 EtherType 0x0800 (IPv4); Incomplete IPv4 header: expected 20 bytes, captured 4; checksum unavailable.

@@ -36,7 +36,7 @@ public class AnalyzeArpCaptureTests
                 : throw new InvalidOperationException($"Expected ARP dispatch for {context}.");
             var actual = new RecordSnapshot(packet.Timestamp, packet.CapturedLength,
                 packet.OriginalLength, Hex(packet.Data), decoding.Frame.Source.ToString(),
-                decoding.Frame.Destination.ToString(), decoding.Frame.EtherType, Hex(decoding.Frame.RemainingBytes), Snapshot(decoding.Payload is ArpParseResult arp ? arp : throw new InvalidOperationException()));
+                decoding.Frame.Destination.ToString(), decoding.Frame.LengthOrType, Hex(decoding.Frame.RemainingBytes), Snapshot(decoding.Payload is ArpParseResult arp ? arp : throw new InvalidOperationException()));
             snapshots.Add(actual);
         }
         var terminal = reader.ReadNext();

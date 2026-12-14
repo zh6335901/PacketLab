@@ -5,6 +5,24 @@ namespace PacketLab.Cli.E2ETests;
 public class InspectPcapFileTests
 {
     [Test]
+    [Arguments("Pcap", "ethernet-vlan-little.pcap")]
+    [Arguments("Pcap", "ethernet-vlan-big.pcap")]
+    [Arguments("PcapNg", "ethernet-vlan.pcapng")]
+    public async Task Inspect_reports_the_same_wire_fields_across_capture_formats(string directory, string sample)
+    {
+        var result = await Run("pcap", "inspect", Path.Combine(AppContext.BaseDirectory, "TestData", directory, sample));
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Output).Contains("Incomplete Length/Type at offset 16: expected 2 bytes, captured 1");
+        await Assert.That(result.Output).Contains("S-Tag TPID 0x88A8 TCI 0x0064 PCP 0 DEI 0 VID 100 C-Tag TPID 0x8100 TCI 0xB02A PCP 5 DEI 1 VID 42");
+        await Assert.That(result.Output).Contains("IEEE 802.3 length 28, captured 28; LLC DSAP 0xAA (group 0) SSAP 0xAA (response 0) Control 03 (Unnumbered); SNAP OUI 000000 PID 0x0800 (IPv4)");
+        await Assert.That(result.Output).Contains("trailing 2 bytes");
+        await Assert.That(result.Output).Contains("VID 0 (priority tag)");
+        await Assert.That(result.Output).Contains("VID 4095 (reserved)");
+        await Assert.That(result.Output).Contains("unsupported LLC service");
+    }
+
+    [Test]
     [Arguments("ethernet-little", "ethernet", 0)]
     [Arguments("ethernet-big", "ethernet", 0)]
     [Arguments("arp-little", "arp", 0)]

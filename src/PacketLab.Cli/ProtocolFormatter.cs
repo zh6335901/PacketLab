@@ -117,12 +117,88 @@ internal static class ProtocolFormatter
 
     private static string DescribeEthernet(EthernetDecodeResult result) => result switch
     {
-        DecodedEthernet ethernet => $"src {ethernet.Frame.Source} dst {ethernet.Frame.Destination} EtherType 0x{ethernet.Frame.EtherType:X4}{TypeName(ethernet.Frame.EtherType)}{DescribeEthernetPayload(ethernet.Payload)}",
-        EthernetParseResult.IncompleteHeader shortHeader => $"Incomplete Ethernet header: expected 14 bytes, captured {shortHeader.CapturedLength}.",
-        EthernetParseResult.Ieee8023Length field => $"Unsupported IEEE 802.3 length encapsulation (length {field.Length}).",
-        EthernetParseResult.InvalidLengthOrType field => $"Invalid Length/Type field: 0x{field.Value:X4}.",
+        DecodedEthernet ethernet => DescribeFrame(ethernet),
+        EthernetParseResult.IncompleteHeader shortHeader => DescribeShortHeader(shortHeader),
+        EthernetParseResult.VlanStop stop => $"{DescribeHeader(stop)} {DescribeStop(stop)}",
+        EthernetParseResult.InvalidLengthOrType field => $"{DescribeHeader(field)} Invalid Length/Type field: 0x{field.Value:X4}.",
         null => throw new InvalidOperationException("Uninitialized Ethernet parse result.")
     };
+
+    private static string DescribeShortHeader(EthernetParseResult.IncompleteHeader header)
+    {
+        var source = header.Source is { } src ? $"src {src} " : "";
+        var destination = header.Destination is { } dst ? $"dst {dst} " : "";
+
+        return $"{source}{destination}Incomplete Ethernet header: expected 14 bytes, captured {header.CapturedLength}.";
+    }
+
+    private static string DescribeHeader(EthernetHeader header)
+    {
+        var text = new System.Text.StringBuilder($"src {header.Source} dst {header.Destination}");
+        foreach (var tag in header.Tags)
+        {
+            var kind = tag.Tpid == 0x8100 ? "C-Tag" : "S-Tag";
+            var meaning = tag.VidKind switch { VlanIdKind.PriorityTag => " (priority tag)", VlanIdKind.Reserved => " (reserved)", _ => "" };
+            text.Append($" {kind} TPID 0x{tag.Tpid:X4} TCI 0x{tag.Tci:X4} PCP {tag.Pcp} DEI {(tag.Dei ? 1 : 0)} VID {tag.Vid}{meaning}");
+        }
+
+        return text.ToString();
+    }
+
+    private static string DescribeStop(EthernetParseResult.VlanStop stop)
+    {
+        var pending = stop.PendingTpid is { } type ? $"TPID 0x{type:X4} " : "";
+        var field = stop.Reason == VlanStopReason.IncompleteTci ? "TCI" : "Length/Type";
+
+        return stop.Reason == VlanStopReason.TagLimit
+            ? $"{pending}VLAN tag limit {EthernetParser.MaxTags} at offset {stop.Offset}."
+            : $"{pending}Incomplete {field} at offset {stop.Offset}: expected {stop.RequiredLength} bytes, captured {stop.AvailableLength}.";
+    }
+
+    private static string DescribeFrame(DecodedEthernet ethernet)
+    {
+        var frame = ethernet.Frame;
+        var header = DescribeHeader(frame);
+        if (frame.EtherType is { } type)
+            return $"{header} EtherType 0x{type:X4}{TypeName(type)}{DescribeEthernetPayload(ethernet.Payload)}";
+
+        var length = $"IEEE 802.3 length {frame.LengthOrType}, captured {frame.ClientData.Length}";
+        var text = new System.Text.StringBuilder($"{header} {length}");
+        if (frame.IsDataTruncated)
+            text.Append(" (declared data truncated)");
+        AppendLlc(text, ethernet);
+        text.Append(DescribeEthernetPayload(ethernet.Payload));
+        if (ethernet.HeaderShortage is { } shortage)
+        {
+            var cause = shortage.ExceedsDeclaredLength ? "exceeds declared length" : "capture truncated";
+            text.Append($" at offset {shortage.Offset}: expected {shortage.RequiredLength} bytes, available {shortage.AvailableLength} ({cause})");
+        }
+        if (!frame.TrailingBytes.IsEmpty)
+            text.Append($"; trailing {frame.TrailingBytes.Length} bytes");
+
+        return text.ToString();
+    }
+
+    private static void AppendLlc(System.Text.StringBuilder text, DecodedEthernet ethernet)
+    {
+        if (ethernet.Llc is { } llc)
+        {
+            if (llc.Dsap is { } dsap)
+                text.Append($"; LLC DSAP 0x{dsap:X2} (group {(llc.GroupService == true ? 1 : 0)})");
+            if (llc.Ssap is { } ssap)
+                text.Append($" SSAP 0x{ssap:X2} (response {(llc.Response == true ? 1 : 0)})");
+            if (!llc.Control.IsEmpty)
+                text.Append($" Control {Convert.ToHexString(llc.Control.Span)} ({llc.Format})");
+        }
+        if (ethernet.Snap is { } snap)
+        {
+            text.Append("; SNAP");
+            if (snap.Oui is { } oui)
+                text.Append($" OUI {oui:X6}");
+            if (snap.ProtocolId is { } id)
+                text.Append($" PID 0x{id:X4}{(snap.Oui == 0 ? TypeName(id) : "")}");
+        }
+    }
 
     private static string DescribeEthernetPayload(EthernetPayloadResult result) => result switch
     {
@@ -130,6 +206,14 @@ internal static class ProtocolFormatter
         IPv4DecodeResult ip => $"; {DescribeIPv4(ip)}",
         IPv6DecodeResult ip => $"; {DescribeIPv6(ip)}",
         UnsupportedEtherType => "",
+        UndecodedLlc llc => llc.Reason switch
+        {
+            LlcOutcome.Empty => "; empty client data",
+            LlcOutcome.IncompleteLlc => "; incomplete LLC header",
+            LlcOutcome.IncompleteSnap => "; incomplete SNAP header",
+            LlcOutcome.UnsupportedOui => "; unsupported SNAP OUI",
+            _ => "; unsupported LLC service"
+        },
         null => throw new InvalidOperationException("Uninitialized Ethernet payload result.")
     };
 

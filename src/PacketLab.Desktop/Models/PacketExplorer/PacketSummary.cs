@@ -11,13 +11,13 @@ using System.Buffers.Binary;
 
 namespace PacketLab.Desktop.Models.PacketExplorer;
 
-internal enum Protocol : byte { Raw, Ethernet, Arp, IPv4, IPv6, Tcp, Udp }
+internal enum Protocol : byte { Raw, Ethernet, Arp, IPv4, IPv6, Tcp, Udp, VLAN, LLC, SNAP }
 
 [Flags]
 internal enum PacketIssue : ushort
 {
     None = 0, Unsupported = 1, Truncated = 2, Invalid = 4, Mismatch = 8, Unknown = 16,
-    ChecksumUnavailable = 32, NoTime = 64, InvalidTime = 128, InvalidCaptureLength = 256
+    ChecksumUnavailable = 32, NoTime = 64, InvalidTime = 128, InvalidCaptureLength = 256, ResourceLimit = 512
 }
 
 internal enum AddressKind : byte { None, Mac, IPv4, IPv6 }
@@ -67,7 +67,7 @@ internal readonly record struct PacketAddress(ulong High, ulong Low, AddressKind
     };
 }
 
-internal readonly record struct FragmentSlice(int Offset, int Start, int Length, bool More)
+internal readonly record struct FragmentSlice(int Offset, int Start, int Length, bool More, int IpStart)
 {
     internal int End => Offset + Length;
     internal bool Covers(int offset) => offset >= Offset && offset < End;
@@ -92,6 +92,7 @@ internal readonly record struct PacketSummary(PacketAddress Source, PacketAddres
 
     internal string Title => (Protocol, Issue, Detail) switch
     {
+        (Protocol.VLAN, PacketIssue.ResourceLimit, _) => UIText.Format(Strings.VlanTagLimit, EthernetParser.MaxTags),
         (Protocol.Raw, _, _) => Strings.UnsupportedLinkType,
         (Protocol.Ethernet, PacketIssue.Truncated, _) => Strings.EthernetHeaderTooShort,
         (Protocol.Arp, PacketIssue.Truncated, _) => Strings.IncompleteArpAddress,
@@ -114,9 +115,10 @@ internal readonly record struct PacketSummary(PacketAddress Source, PacketAddres
     internal static PacketSummary From(ProtocolDecodeResult decoding) => decoding.Value switch
     {
         EthernetDecodeResult { Value: DecodedEthernet ethernet } => FromEthernet(ethernet),
-        EthernetDecodeResult { Value: EthernetParseResult.Ieee8023Length frame } => new(
+        EthernetDecodeResult { Value: EthernetParseResult.VlanStop frame } => new(
             PacketAddress.From(frame.Source),
-                PacketAddress.From(frame.Destination), PacketIssue.Unsupported, Protocol.Ethernet, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0),
+                PacketAddress.From(frame.Destination),
+                frame.Reason == VlanStopReason.TagLimit ? PacketIssue.ResourceLimit : PacketIssue.Truncated, Protocol.VLAN, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0),
         EthernetDecodeResult { Value: EthernetParseResult.InvalidLengthOrType frame } => new(
             PacketAddress.From(frame.Source),
                 PacketAddress.From(frame.Destination), PacketIssue.Invalid, Protocol.Ethernet, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0),
@@ -129,7 +131,7 @@ internal readonly record struct PacketSummary(PacketAddress Source, PacketAddres
         var source = PacketAddress.From(ethernet.Frame.Source);
         var destination = PacketAddress.From(ethernet.Frame.Destination);
 
-        return ethernet.Payload.Value switch
+        PacketSummary summary = ethernet.Payload.Value switch
         {
             ArpParseResult { Value: ArpPacket arp } => new(
                 AddressOrMac(PacketAddress.FromArp(arp.SenderProtocolAddress.Span, arp.ProtocolType), source),
@@ -144,9 +146,21 @@ internal readonly record struct PacketSummary(PacketAddress Source, PacketAddres
                 ? PacketIssue.Truncated : PacketIssue.Invalid, Protocol.IPv4, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0),
             IPv6DecodeResult ipv6 => new(source, destination, ipv6.Value is IPv6ParseResult.IncompleteHeader
                 ? PacketIssue.Truncated : PacketIssue.Invalid, Protocol.IPv6, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0),
+            UndecodedLlc llc => new(source, destination, LlcIssue(ethernet, llc),
+                ethernet.Snap is null ? Protocol.LLC : Protocol.SNAP, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0),
             _ => new(source, destination, PacketIssue.Unsupported, Protocol.Ethernet, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0)
         };
+
+        return ethernet.Frame.IsDataTruncated ? summary with { Issue = summary.Issue | PacketIssue.Truncated } : summary;
     }
+
+    private static PacketIssue LlcIssue(DecodedEthernet frame, UndecodedLlc llc) => llc.Reason switch
+    {
+        LlcOutcome.Empty => PacketIssue.None,
+        LlcOutcome.IncompleteLlc or LlcOutcome.IncompleteSnap => frame.HeaderShortage!.ExceedsDeclaredLength
+            ? PacketIssue.Invalid : PacketIssue.Truncated,
+        _ => PacketIssue.Unsupported
+    };
 
     private static PacketAddress AddressOrMac(PacketAddress address, PacketAddress mac) => address.Kind == AddressKind.None ? mac : address;
 
@@ -288,17 +302,17 @@ internal readonly record struct PacketSummary(PacketAddress Source, PacketAddres
         {
             Value: DecodedEthernet
             {
-                Payload.Value: IPv4DecodeResult
+                PayloadOffset: var start, Payload.Value: IPv4DecodeResult
                 { Value: DecodedIPv4 { Payload.Value: IPv4FragmentPayload fragment } ip }
             }
         } =>
-            new(ip.Packet.Header.FragmentOffsetBytes, 14 + ip.Packet.Header.HeaderLength, fragment.Bytes.Length, fragment.MoreFragments),
-        EthernetDecodeResult { Value: DecodedEthernet { Payload.Value: IPv6DecodeResult { Value: DecodedIPv6 ip } } } =>
-            IPv6FragmentSlice(ip),
+            new(ip.Packet.Header.FragmentOffsetBytes, start + ip.Packet.Header.HeaderLength, fragment.Bytes.Length, fragment.MoreFragments, start),
+        EthernetDecodeResult { Value: DecodedEthernet { PayloadOffset: var start, Payload.Value: IPv6DecodeResult { Value: DecodedIPv6 ip } } } =>
+            IPv6FragmentSlice(ip, start),
         _ => null
     };
 
-    private static FragmentSlice? IPv6FragmentSlice(DecodedIPv6 ip)
+    private static FragmentSlice? IPv6FragmentSlice(DecodedIPv6 ip, int ipStart)
     {
         var extension = ip.Extensions.FirstOrDefault(static header => header.Fragment is not null);
         if (extension is not { Fragment: { } fragment } || ip.Capture is not IPv6Payload.KnownLength payload)
@@ -306,7 +320,7 @@ internal readonly record struct PacketSummary(PacketAddress Source, PacketAddres
 
         var start = extension.Offset + extension.Length;
 
-        return new(fragment.OffsetBytes, 14 + start,
-            Math.Max(0, payload.Bytes.Length - (start - 40)), fragment.MoreFragments);
+        return new(fragment.OffsetBytes, ipStart + start,
+            Math.Max(0, payload.Bytes.Length - (start - 40)), fragment.MoreFragments, ipStart);
     }
 }
