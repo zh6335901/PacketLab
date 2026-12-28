@@ -21,9 +21,9 @@ internal static class ViewStyle
     public static readonly IBrush Warn = Brush("#F4CD89");
     public static readonly IBrush Bad = Brush("#FFB8B8");
     public static readonly IBrush BadBackground = Brush("#472E35");
-    public static readonly FontFamily Body = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
-    public static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI");
-    public static readonly FontFamily Mono = new("Cascadia Mono, Consolas, monospace");
+    public static readonly FontFamily Body = new(OperatingSystem.IsLinux() ? LinuxFonts.Body : "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
+    public static readonly FontFamily Display = OperatingSystem.IsLinux() ? Body : new("Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI");
+    public static readonly FontFamily Mono = new(OperatingSystem.IsLinux() ? LinuxFonts.Mono : "Cascadia Mono, Consolas, monospace");
 
     internal static readonly IBrush Top = Brush("#202327");
     internal static readonly IBrush Lift = Brush("#333539");

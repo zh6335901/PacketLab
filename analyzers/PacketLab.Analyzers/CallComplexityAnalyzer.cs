@@ -34,10 +34,11 @@ public sealed class CallComplexityAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {
         var call = (InvocationExpressionSyntax)context.Node;
-        var parent = call.Parent;
-        while (parent is ParenthesizedExpressionSyntax or CastExpressionSyntax)
-            parent = parent.Parent;
-        if (parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax })
+        SyntaxNode expression = call;
+        while (expression.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax ||
+               expression.Parent is ConditionalAccessExpressionSyntax access && access.WhenNotNull == expression)
+            expression = expression.Parent;
+        if (expression.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax })
             return;
 
         if (HasNestedCalls(call, remainingDepth: 3))
@@ -51,7 +52,10 @@ public sealed class CallComplexityAnalyzer : DiagnosticAnalyzer
 
         foreach (var argument in call.ArgumentList.Arguments)
         {
-            if (Unwrap(argument.Expression) is InvocationExpressionSyntax nested && HasNestedCalls(nested, remainingDepth - 1))
+            var value = Unwrap(argument.Expression);
+            while (value is ConditionalAccessExpressionSyntax access)
+                value = Unwrap(access.WhenNotNull);
+            if (value is InvocationExpressionSyntax nested && HasNestedCalls(nested, remainingDepth - 1))
                 return true;
         }
         return false;
