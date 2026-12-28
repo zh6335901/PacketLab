@@ -26,16 +26,33 @@ public abstract record EthernetHeader(MacAddress Destination, MacAddress Source,
     public int FieldOffset => 12 + 4 * Tags.Length;
 }
 
-public sealed record EthernetFrame(MacAddress Destination, MacAddress Source, ImmutableArray<VlanTag> Tags,
-    ushort LengthOrType, ReadOnlyMemory<byte> RemainingBytes) : EthernetHeader(Destination, Source, Tags)
+public sealed record EthernetFrame : EthernetHeader
 {
-    public ushort? EtherType => LengthOrType >= 1536 ? LengthOrType : null;
-    public ushort? DeclaredLength => LengthOrType <= 1500 ? LengthOrType : null;
+    private const ushort MaxLength = 1500;
+    private const ushort MinEtherType = 1536;
+
+    private EthernetFrame(MacAddress destination, MacAddress source, ImmutableArray<VlanTag> tags,
+        ushort lengthOrType, ReadOnlyMemory<byte> remainingBytes) : base(destination, source, tags)
+    {
+        LengthOrType = lengthOrType;
+        RemainingBytes = remainingBytes;
+    }
+
+    public ushort LengthOrType { get; }
+    public ReadOnlyMemory<byte> RemainingBytes { get; }
+    public ushort? EtherType => LengthOrType >= MinEtherType ? LengthOrType : null;
+    public ushort? DeclaredLength => LengthOrType <= MaxLength ? LengthOrType : null;
     public int DataOffset => FieldOffset + 2;
     public ReadOnlyMemory<byte> ClientData => DeclaredLength is { } length
         ? RemainingBytes[..Math.Min(length, RemainingBytes.Length)] : RemainingBytes;
     public ReadOnlyMemory<byte> TrailingBytes => RemainingBytes[ClientData.Length..];
     public bool IsDataTruncated => DeclaredLength > RemainingBytes.Length;
+
+    internal static EthernetParseResult Create(MacAddress destination, MacAddress source, ImmutableArray<VlanTag> tags,
+        ushort lengthOrType, ReadOnlyMemory<byte> remainingBytes) =>
+        lengthOrType is > MaxLength and < MinEtherType
+            ? new EthernetParseResult.InvalidLengthOrType(lengthOrType, destination, source, tags, remainingBytes)
+            : new EthernetFrame(destination, source, tags, lengthOrType, remainingBytes);
 }
 
 public enum VlanStopReason { IncompleteTci, IncompleteLengthOrType, TagLimit }
@@ -101,8 +118,6 @@ public static class EthernetParser
         var chain = tags?.ToImmutable() ?? [];
         var remaining = data[(offset + 2)..];
 
-        return field is > 1500 and < 1536
-            ? new EthernetParseResult.InvalidLengthOrType(field, destination, source, chain, remaining)
-            : new EthernetFrame(destination, source, chain, field, remaining);
+        return EthernetFrame.Create(destination, source, chain, field, remaining);
     }
 }

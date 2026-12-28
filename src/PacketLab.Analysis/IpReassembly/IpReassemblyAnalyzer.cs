@@ -1,6 +1,6 @@
+using System.Collections.Immutable;
 using PacketLab.Protocols.IP.IPv4;
 using PacketLab.Protocols.IP.IPv6;
-using System.Collections.Immutable;
 using PacketLab.Protocols.IP.Reassembly;
 
 namespace PacketLab.Analysis.IpReassembly;
@@ -43,10 +43,11 @@ public sealed class IpReassemblyAnalyzer : IDisposable
     }
 
     public ImmutableArray<IpReassemblyEvent> AddIPv4Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv4 packet, IPv4FragmentPayload fragment) => AddIPv4Fragment(recordNumber, bytes, packet, fragment, string.Empty);
+        DecodedIPv4 packet, IPv4FragmentPayload fragment) =>
+        AddIPv4Fragment(recordNumber, bytes, packet, fragment, default);
 
     public ImmutableArray<IpReassemblyEvent> AddIPv4Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv4 packet, IPv4FragmentPayload fragment, string scope)
+        DecodedIPv4 packet, IPv4FragmentPayload fragment, IpReassemblyScope scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var events = ImmutableArray.CreateBuilder<IpReassemblyEvent>();
@@ -61,10 +62,11 @@ public sealed class IpReassemblyAnalyzer : IDisposable
     }
 
     public ImmutableArray<IpReassemblyEvent> AddIPv6Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment) => AddIPv6Fragment(recordNumber, bytes, packet, extension, fragment, string.Empty);
+        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment) =>
+        AddIPv6Fragment(recordNumber, bytes, packet, extension, fragment, default);
 
     public ImmutableArray<IpReassemblyEvent> AddIPv6Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment, string scope)
+        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment, IpReassemblyScope scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var events = ImmutableArray.CreateBuilder<IpReassemblyEvent>();

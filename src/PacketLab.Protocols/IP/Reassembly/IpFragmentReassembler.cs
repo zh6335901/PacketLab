@@ -29,10 +29,10 @@ public sealed class IpFragmentReassembler : IDisposable
     }
 
     public IpReassemblyUpdate AddIPv4Fragment(ReadOnlyMemory<byte> bytes, DecodedIPv4 packet,
-        IPv4FragmentPayload fragment) => AddIPv4Fragment(bytes, packet, fragment, string.Empty);
+        IPv4FragmentPayload fragment) => AddIPv4Fragment(bytes, packet, fragment, default);
 
     public IpReassemblyUpdate AddIPv4Fragment(ReadOnlyMemory<byte> bytes, DecodedIPv4 packet,
-        IPv4FragmentPayload fragment, string scope)
+        IPv4FragmentPayload fragment, IpReassemblyScope scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var input = ExtractIPv4(bytes, packet, fragment, scope);
@@ -41,10 +41,11 @@ public sealed class IpFragmentReassembler : IDisposable
     }
 
     public IpReassemblyUpdate AddIPv6Fragment(ReadOnlyMemory<byte> bytes, DecodedIPv6 packet,
-        IPv6ExtensionHeader extension, IPv6Fragment fragment) => AddIPv6Fragment(bytes, packet, extension, fragment, string.Empty);
+        IPv6ExtensionHeader extension, IPv6Fragment fragment) =>
+        AddIPv6Fragment(bytes, packet, extension, fragment, default);
 
     public IpReassemblyUpdate AddIPv6Fragment(ReadOnlyMemory<byte> bytes, DecodedIPv6 packet,
-        IPv6ExtensionHeader extension, IPv6Fragment fragment, string scope)
+        IPv6ExtensionHeader extension, IPv6Fragment fragment, IpReassemblyScope scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var input = ExtractIPv6(bytes, packet, extension, fragment, scope)
@@ -130,9 +131,9 @@ public sealed class IpFragmentReassembler : IDisposable
             ? state.Id : null;
     }
 
-    public long? FindDatagram(DecodedIPv4 packet, IPv4FragmentPayload fragment) => FindDatagram(packet, fragment, string.Empty);
+    public long? FindDatagram(DecodedIPv4 packet, IPv4FragmentPayload fragment) => FindDatagram(packet, fragment, default);
 
-    public long? FindDatagram(DecodedIPv4 packet, IPv4FragmentPayload fragment, string scope)
+    public long? FindDatagram(DecodedIPv4 packet, IPv4FragmentPayload fragment, IpReassemblyScope scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var key = GetKey(packet, fragment, scope);
@@ -140,12 +141,12 @@ public sealed class IpFragmentReassembler : IDisposable
         return datagrams.TryGetValue(key, out var state) ? state.Id : null;
     }
 
-    public long? FindDatagram(DecodedIPv6 packet, IPv6Fragment fragment) => FindDatagram(packet, fragment, string.Empty);
+    public long? FindDatagram(DecodedIPv6 packet, IPv6Fragment fragment) => FindDatagram(packet, fragment, default);
 
-    public long? FindDatagram(DecodedIPv6 packet, IPv6Fragment fragment, string scope)
+    public long? FindDatagram(DecodedIPv6 packet, IPv6Fragment fragment, IpReassemblyScope scope)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        var key = new Key(6, packet.Header.Source, packet.Header.Destination, fragment.Identification, 0, scope);
+        var key = GetKey(packet, fragment, scope);
 
         return !fragment.IsAtomic && datagrams.TryGetValue(key, out var state) ? state.Id : null;
     }
@@ -411,10 +412,11 @@ public sealed class IpFragmentReassembler : IDisposable
         if (DecodedIPv4.Decode(bytes) is not DecodedIPv4 packet || packet.Payload is not IPv4FragmentPayload payload)
             return null;
 
-        return ExtractIPv4(bytes, packet, payload, string.Empty);
+        return ExtractIPv4(bytes, packet, payload, default);
     }
 
-    private static Fragment ExtractIPv4(ReadOnlyMemory<byte> bytes, DecodedIPv4 packet, IPv4FragmentPayload payload, string scope)
+    private static Fragment ExtractIPv4(ReadOnlyMemory<byte> bytes, DecodedIPv4 packet,
+        IPv4FragmentPayload payload, IpReassemblyScope scope)
     {
         var header = packet.Packet.Header;
         var key = GetKey(packet, payload, scope);
@@ -435,13 +437,16 @@ public sealed class IpFragmentReassembler : IDisposable
             Validity: validity);
     }
 
-    private static Key GetKey(DecodedIPv4 packet, IPv4FragmentPayload fragment, string scope)
+    private static Key GetKey(DecodedIPv4 packet, IPv4FragmentPayload fragment, IpReassemblyScope scope)
     {
         var source = ExtendAddress(packet.Packet.Header.Source);
         var destination = ExtendAddress(packet.Packet.Header.Destination);
 
         return new Key(4, source, destination, fragment.Identification, fragment.Protocol, scope);
     }
+
+    private static Key GetKey(DecodedIPv6 packet, IPv6Fragment fragment, IpReassemblyScope scope) =>
+        new(6, packet.Header.Source, packet.Header.Destination, fragment.Identification, 0, scope);
 
     private static IPv6Address ExtendAddress(IPv4Address address)
     {
@@ -457,11 +462,11 @@ public sealed class IpFragmentReassembler : IDisposable
 
         var extension = packet.Extensions.FirstOrDefault(x => x.Fragment is not null);
 
-        return extension?.Fragment is { } header ? ExtractIPv6(bytes, packet, extension, header, string.Empty) : null;
+        return extension?.Fragment is { } header ? ExtractIPv6(bytes, packet, extension, header, default) : null;
     }
 
     private static Fragment? ExtractIPv6(ReadOnlyMemory<byte> bytes, DecodedIPv6 packet,
-        IPv6ExtensionHeader extension, IPv6Fragment header, string scope)
+        IPv6ExtensionHeader extension, IPv6Fragment header, IpReassemblyScope scope)
     {
         if (packet.Capture is not IPv6Payload.KnownLength capture)
             return null;
@@ -473,7 +478,7 @@ public sealed class IpFragmentReassembler : IDisposable
 
         var available = Math.Min((int)declared, Math.Max(0, bytes.Length - offset));
         var previous = packet.Extensions.LastOrDefault(x => x.Offset < extension.Offset);
-        var key = new Key(6, packet.Header.Source, packet.Header.Destination, header.Identification, 0, scope);
+        var key = GetKey(packet, header, scope);
         var fragment = new Fragment(
             Key: key,
             Offset: header.OffsetBytes,
@@ -560,7 +565,8 @@ public sealed class IpFragmentReassembler : IDisposable
         new(bytes, version == 4 ? DecodedIPv4.Decode(bytes) : DecodedIPv6.Decode(bytes));
 
     // IPv4 addresses are zero-extended; Version keeps the address families distinct.
-    private readonly record struct Key(int Version, IPv6Address Source, IPv6Address Destination, uint Identification, byte Protocol, string Scope);
+    private readonly record struct Key(int Version, IPv6Address Source, IPv6Address Destination,
+        uint Identification, byte Protocol, IpReassemblyScope Scope);
     private sealed record Fragment(Key Key, int Offset, bool More, bool Atomic, byte NextHeader,
         uint DeclaredLength, ReadOnlyMemory<byte> Bytes, ReadOnlyMemory<byte> Prefix, int PreviousNextHeader, FragmentValidity Validity);
     private union FragmentValidity(ValidFragment, InvalidFragment);

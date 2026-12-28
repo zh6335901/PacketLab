@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../../Support/EthernetFragmentSamples.cs" />
+    <Compile Include="../../Support/PcapNgSamples.cs" />
     <PackageReference Include="Avalonia.Headless" Version="12.2.0" />
     <None Update="Fixtures/*.pcapng" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../TestData/Pcap/record-truncated.pcap" Link="Fixtures/record-truncated.pcap"
