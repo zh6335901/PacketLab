@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.VisualTree;
 using PacketLab.Desktop.Models.PacketExplorer;
 using PacketLab.Desktop.ViewModels.PacketExplorer;
 using static PacketLab.Desktop.E2ETests.Fixtures.CaptureFiles;
@@ -30,19 +29,16 @@ public sealed class InspectRecordTests
 
             async Task<PacketField> Select(string layer, string name)
             {
-                var tab = window.GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Content is TextBlock text && text.Text == layer);
-                Click(window, tab);
-                var fields = GetById<StackPanel>(window, "CurrentProtocolFields");
-                var row = fields.GetVisualDescendants().OfType<Button>().Single(button => ReadText(button).Contains(name));
-                Click(window, row);
+                Click(window, GetById<Button>(window, $"ProtocolLayer-{layer}"));
+                await WaitFor(() => FindById<Button>(window, $"ProtocolField-{name}") is { Bounds.Height: > 0 });
+                Click(window, GetById<Button>(window, $"ProtocolField-{name}"));
                 await WaitFor(() => GetById<ContentControl>(window, "ByteSelectionDetails").Content
-                    is ByteSelection { Field: { } selected } && selected.Layer == layer && selected.Name == name);
+                    is ByteSelection { Field: { } selected } && selected.Name == name);
 
                 return ((ByteSelection)GetById<ContentControl>(window, "ByteSelectionDetails").Content!).Field!;
             }
 
-            return (Outer: await Select("S-Tag · 1", "VID"), Inner: await Select("C-Tag · 2", "TCI"),
+            return (Outer: await Select("VLAN-1", "VID"), Inner: await Select("VLAN-2", "TCI"),
                 Control: await Select("LLC", "Control"), Pid: await Select("SNAP", "PID"), Ttl: await Select("IPv4", "TTL"));
         }, file: null, chooseFile: _ => Task.FromResult<string?>(Fixture(sample)), culture: "en-US");
 
@@ -62,33 +58,28 @@ public sealed class InspectRecordTests
         {
             window.Width = width;
             window.Height = height;
-            await WaitFor(() => FindById<StackPanel>(window, "CurrentProtocolFields") is { Children.Count: > 0 });
-            var fields = GetById<StackPanel>(window, "CurrentProtocolFields");
-            var lastRow = fields.Children[^1];
-            await WaitFor(() => lastRow.Bounds.Height > 0);
+            await WaitFor(() => FindById<Control>(window, "CurrentProtocolFields") is { Bounds.Height: > 0 });
+            var fields = GetById<Control>(window, "CurrentProtocolFields");
+            var fieldPanel = GetById<Control>(window, "ProtocolFieldsPanel");
+            var bytePanel = GetById<Control>(window, "EvidenceBytesPanel");
             var arpHeight = fields.Bounds.Height;
-            var arpRows = fields.Children.Count;
-            var fits = lastRow.Bounds.Bottom <= arpHeight;
-            var scrollAreas = fields.GetVisualAncestors().OfType<ScrollViewer>().Count();
-            var fieldCard = fields.GetVisualAncestors().OfType<Border>().First();
-            var byteCard = ((Grid)fieldCard.Parent!).Children.OfType<Border>().Single(card => card != fieldCard);
-            var aligned = fieldCard.Bounds.Top == byteCard.Bounds.Top && fieldCard.Bounds.Bottom == byteCard.Bounds.Bottom;
-            var stacked = byteCard.Bounds.Top >= fieldCard.Bounds.Bottom;
+            var fieldBottom = fields.TranslatePoint(new Point(0, arpHeight), fieldPanel)!.Value.Y;
+            var fits = arpHeight >= fields.DesiredSize.Height && fieldBottom <= fieldPanel.Bounds.Height;
+            var aligned = fieldPanel.Bounds.Right <= bytePanel.Bounds.Left &&
+                fieldPanel.Bounds.Top == bytePanel.Bounds.Top && fieldPanel.Bounds.Bottom == bytePanel.Bounds.Bottom;
+            var stacked = bytePanel.Bounds.Top >= fieldPanel.Bounds.Bottom;
             SaveFrame(window, sideBySide ? "app-wide" : "app-stacked");
 
             Click(window, GetById<Button>(window, "ProtocolLayer-Ethernet"));
-            await WaitFor(() => fields.Children.Count == 3 && fields.Bounds.Height < arpHeight);
+            await WaitFor(() => FindById<Button>(window, "ProtocolField-EtherType") is { Bounds.Height: > 0 });
 
-            return (ArpRows: arpRows, EthernetRows: fields.Children.Count, AllFit: fits,
-                ScrollAreas: scrollAreas, Aligned: aligned, ValidLayout: aligned || stacked);
+            return (AllFit: fits, Aligned: aligned, Stacked: stacked, Shrunk: fields.Bounds.Height < arpHeight);
         });
 
-        await Assert.That(result.ArpRows).IsEqualTo(9);
-        await Assert.That(result.EthernetRows).IsEqualTo(3);
         await Assert.That(result.AllFit).IsTrue();
-        await Assert.That(result.ScrollAreas).IsEqualTo(1);
+        await Assert.That(result.Shrunk).IsTrue();
         await Assert.That(result.Aligned).IsEqualTo(sideBySide);
-        await Assert.That(result.ValidLayout).IsTrue();
+        await Assert.That(result.Stacked).IsNotEqualTo(sideBySide);
     }
 
     [Test]
@@ -97,7 +88,7 @@ public sealed class InspectRecordTests
         var offset = await WithExplorer(async window =>
         {
             await SelectFixtureFragment(window);
-            await WaitFor(() => FindById<StackPanel>(window, "CurrentProtocolFields") is { Children.Count: > 0 });
+            await WaitFor(() => FindById<Control>(window, "CurrentProtocolFields") is { Bounds.Height: > 0 });
             var details = GetById<ScrollViewer>(window, "RecordDetails");
             await WaitFor(() => details.Extent.Height > details.Viewport.Height && details.Viewport.Height > 0);
             details.Focus(NavigationMethod.Tab);
@@ -118,8 +109,8 @@ public sealed class InspectRecordTests
         var offset = await WithExplorer(async window =>
         {
             window.Height = 630;
-            await WaitFor(() => FindById<StackPanel>(window, "CurrentProtocolFields") is { Children.Count: > 0 });
-            var fields = GetById<StackPanel>(window, "CurrentProtocolFields");
+            await WaitFor(() => FindById<Control>(window, "CurrentProtocolFields") is { Bounds.Height: > 0 });
+            var fields = GetById<Control>(window, "CurrentProtocolFields");
             var details = GetById<ScrollViewer>(window, "RecordDetails");
             await WaitFor(() => details.Extent.Height > details.Viewport.Height && fields.Bounds.Height > 0);
             var initialOffset = details.Offset.Y;

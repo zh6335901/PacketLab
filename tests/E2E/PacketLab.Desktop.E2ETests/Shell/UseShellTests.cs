@@ -4,7 +4,6 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using PacketLab.Desktop.Views.Shell;
 using static PacketLab.Desktop.E2ETests.ExplorerTestHost;
 
 namespace PacketLab.Desktop.E2ETests.Shell;
@@ -17,23 +16,28 @@ public sealed class UseShellTests
         var result = await WithExplorer(async window =>
         {
             await SelectFixtureFragment(window);
-            var rail = GetById<ToolNavigation>(window, "ToolNavigation");
+            var rail = GetById<Control>(window, "ToolNavigation");
             var simulator = GetById<Button>(window, "NetworkSimulatorTool");
-            var section = simulator.GetVisualAncestors().OfType<Border>().Single(border => border.Classes.Contains("nav-entries"));
+            var expandedWidth = rail.Bounds.Width;
+            bool Shown(Button tool) => window.GetVisualAt(Center(tool, window)) is { } hit &&
+                (hit == tool || tool.IsVisualAncestorOf(hit));
+
+            await WaitFor(() => Shown(simulator));
             Click(window, GetById<Button>(window, "NetworkExperimentsGroup"));
-            await WaitFor(() => section.Bounds.Height == 0);
+            await WaitFor(() => !Shown(simulator));
             SaveFrame(window, "app-folded");
 
             Click(window, GetById<Button>(window, "ToggleNavigationRail"));
-            await WaitFor(() => rail.Bounds.Width == 63 && section.Bounds.Height > 0);
-            var disabled = new[] { "LiveCaptureTool", "NetworkSimulatorTool", "NetworkBenchmarkTool" }
-                .All(id => GetById<Button>(window, id) is { IsEffectivelyEnabled: false });
+            await WaitFor(() => rail.Bounds.Width < expandedWidth && Shown(simulator));
+            var unavailable = new[] { "LiveCaptureTool", "NetworkSimulatorTool", "NetworkBenchmarkTool" }
+                .Select(id => GetById<Button>(window, id)).ToArray();
+            var disabled = unavailable.All(tool => Shown(tool) && !tool.IsEffectivelyEnabled);
             SaveFrame(window, "app-compact");
 
             Click(window, GetById<Button>(window, "ToggleNavigationRail"));
-            await WaitFor(() => rail.Bounds.Width == 254 && section.Bounds.Height == 0);
+            await WaitFor(() => rail.Bounds.Width == expandedWidth && !Shown(simulator));
             Click(window, GetById<Button>(window, "NetworkExperimentsGroup"));
-            await WaitFor(() => section.Bounds.Height > 0);
+            await WaitFor(() => Shown(simulator));
 
             return (Disabled: disabled, Selection: IsRecordSelected(window, 5));
         });
@@ -49,24 +53,25 @@ public sealed class UseShellTests
         {
             window.Width = 620;
             await SelectFixtureFragment(window);
-            var rail = GetById<ToolNavigation>(window, "ToolNavigation");
+            var rail = GetById<Control>(window, "ToolNavigation");
             await WaitFor(() => !rail.IsHitTestVisible);
             var toggle = GetById<Button>(window, "NavigationDrawerToggle");
 
             async Task OpenDrawer()
             {
                 Click(window, toggle);
-                await WaitFor(() => rail.IsHitTestVisible && rail.RenderTransform?.Value.M31 == 0);
+                await WaitFor(() => rail.IsHitTestVisible && rail.TranslatePoint(default, window) is { X: >= 0 });
             }
 
             await OpenDrawer();
-            window.MouseMove(new Point(500, 15));
+            var backdrop = new Point((rail.Bounds.Width + window.ClientSize.Width) / 2, window.ClientSize.Height / 2);
+            window.MouseMove(backdrop);
             SaveFrame(window, "app-drawer");
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             await WaitFor(() => !rail.IsHitTestVisible && toggle.IsFocused);
             await OpenDrawer();
 
-            Click(window, window, new Point(550, 100));
+            Click(window, window, backdrop);
             await WaitFor(() => !rail.IsHitTestVisible);
             await OpenDrawer();
 

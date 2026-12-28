@@ -371,16 +371,19 @@ public class DecodeUdpTests
         await Assert.That(udp.Checksum.Value).IsEqualTo(UdpChecksumStatus.Match);
     }
 
+    private const string UdpWithPlausibleTcpHeader = "ABCDFEDC00170000FEDCBA985BDB89AB698ACDEFCAFE01";
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task High_port_bits_are_preserved_in_network_byte_order(bool ipv6)
+    public async Task Protocol_17_decodes_udp_with_network_order_ports_even_when_tcp_would_also_parse(bool ipv6)
     {
         // Act
-        var header = Datagram(Decode(ipv6, "ABCDFEDC00080000")).Header;
+        var udp = Datagram(Decode(ipv6, UdpWithPlausibleTcpHeader));
 
         // Assert
-        await Assert.That(header).IsEqualTo(new UdpHeader(0xabcd, 0xfedc, 8, 0));
+        await Assert.That(udp.Header).IsEqualTo(new UdpHeader(0xabcd, 0xfedc, 23, 0));
+        await Assert.That(Hex(udp.Payload)).IsEqualTo("FEDCBA985BDB89AB698ACDEFCAFE01");
     }
 
     [Test]
@@ -388,10 +391,10 @@ public class DecodeUdpTests
     [Arguments(50)]
     [Arguments(59)]
     [Arguments(253)]
-    public async Task Unsupported_ipv4_protocols_do_not_dispatch_udp(byte protocol)
+    public async Task Unsupported_ipv4_protocol_numbers_are_preserved(byte protocol)
     {
         // Act
-        var decoded = Frame(false, "0000123400080173", next: protocol);
+        var decoded = Frame(false, UdpWithPlausibleTcpHeader, next: protocol);
 
         // Assert
         await Assert.That(IPv4(decoded).Payload is UnsupportedIpProtocol other && other.Protocol == protocol).IsTrue();
@@ -401,17 +404,17 @@ public class DecodeUdpTests
     public async Task Located_non_udp_ipv6_protocol_is_preserved()
     {
         // Act
-        var decoded = Frame(true, "0000123400089235", next: 58);
+        var decoded = Frame(true, UdpWithPlausibleTcpHeader, next: 58);
 
         // Assert
         await Assert.That(IPv6(decoded).Payload is UnsupportedIpProtocol { Protocol: 58 }).IsTrue();
     }
 
     [Test]
-    public async Task No_next_header_does_not_dispatch_udp()
+    public async Task No_next_header_stops_transport_decoding()
     {
         // Act
-        var decoded = Frame(true, "0000123400089235", next: 59);
+        var decoded = Frame(true, UdpWithPlausibleTcpHeader, next: 59);
 
         // Assert
         await Assert.That(IPv6(decoded).Payload is IPv6NoNextHeader).IsTrue();
@@ -420,10 +423,10 @@ public class DecodeUdpTests
     [Test]
     [Arguments(50)]
     [Arguments(253)]
-    public async Task Unlocatable_ipv6_chains_do_not_dispatch_udp(byte next)
+    public async Task Unlocatable_ipv6_chains_report_unsupported_payload(byte next)
     {
         // Act
-        var decoded = Frame(true, "0000123400089235", next: next);
+        var decoded = Frame(true, UdpWithPlausibleTcpHeader, next: next);
 
         // Assert
         await Assert.That(IPv6(decoded).Payload is IPv6PayloadUnavailable { Reason: IPv6PayloadFailure.Unsupported }).IsTrue();

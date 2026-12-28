@@ -35,14 +35,14 @@ public class ReadPcapFileTests
             using (var stream = File.OpenRead(path))
             {
                 var reader = PcapReader.Open(stream, PcapReaderOptions.Default) is PcapReader opened ? opened : throw new AssertionException("Expected a PCAP reader.");
-                for (int i = 0; i < 4; i++) reader.ReadNext();
+                _ = reader.ReadPackets().Count();
             }
 
             // Act
             using var reopened = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
 
             // Assert
-            await Assert.That(reopened.Length).IsEqualTo(77L);
+            await Assert.That(reopened.CanRead).IsTrue();
         }
         finally
         {

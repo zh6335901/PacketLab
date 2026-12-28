@@ -202,20 +202,22 @@ public class ReadPcapNgTests
     }
 
     [Test]
-    [Arguments("0900020001020000")]
-    [Arguments("0E00010001000000")]
-    [Arguments("09000100060000000900010009000000")]
-    [Arguments("0100080061626364")]
-    [Arguments("0000010000000000")]
-    [Arguments("0000000001000000")]
-    public async Task Invalid_interface_options_are_rejected(string hex)
+    [Arguments("0900020001020000", PcapNgDiagnosticCode.ShortInterfaceOption)]
+    [Arguments("0E00010001000000", PcapNgDiagnosticCode.ShortInterfaceOption)]
+    [Arguments("09000100060000000900010009000000", PcapNgDiagnosticCode.DuplicateInterfaceOption)]
+    [Arguments("0100080061626364", PcapNgDiagnosticCode.OptionExceedsBlock)]
+    [Arguments("0000010000000000", PcapNgDiagnosticCode.InvalidEndOfOptions)]
+    [Arguments("0000000001000000", PcapNgDiagnosticCode.InvalidEndOfOptions)]
+    public async Task Invalid_interface_options_are_rejected(string hex, PcapNgDiagnosticCode expected)
     {
         using var stream = new MemoryStream([.. Section(), .. Interface(options: Convert.FromHexString(hex))]);
         var reader = Open(stream);
 
         var result = reader.ReadNext();
 
-        await Assert.That(result is PcapError).IsTrue();
+        var error = result is PcapError { Value: PcapError.InvalidPcapNg failure }
+            ? failure : throw new InvalidOperationException("Expected an interface option error.");
+        await Assert.That(error.Diagnostic.Code).IsEqualTo(expected);
     }
 
     [Test]
@@ -232,17 +234,21 @@ public class ReadPcapNgTests
     }
 
     [Test]
-    [Arguments(0L)]
-    [Arguments(16L)]
-    [Arguments(24L)]
-    public async Task Declared_section_length_must_match_block_boundaries_and_eof(long length)
+    [Arguments(0L, PcapNgDiagnosticCode.SectionBoundaryMismatch, 28L)]
+    [Arguments(16L, PcapNgDiagnosticCode.SectionBoundaryMismatch, 28L)]
+    [Arguments(24L, PcapNgDiagnosticCode.PrematureEndOfSection, 48L)]
+    public async Task Declared_section_length_must_match_block_boundaries_and_eof(
+        long length, PcapNgDiagnosticCode expected, long offset)
     {
         using var stream = new MemoryStream([.. Section(length: length), .. Interface()]);
         var reader = Open(stream);
 
         var result = reader.ReadNext();
 
-        await Assert.That(result is PcapError).IsTrue();
+        var error = result is PcapError { Value: PcapError.InvalidPcapNg failure }
+            ? failure : throw new InvalidOperationException("Expected a section length error.");
+        await Assert.That(error.Diagnostic.Code).IsEqualTo(expected);
+        await Assert.That(error.ErrorOffset).IsEqualTo(offset);
     }
 
     [Test]
@@ -319,14 +325,17 @@ public class ReadPcapNgTests
     }
 
     [Test]
-    public async Task Many_empty_options_are_bounded_before_large_object_allocation()
+    public async Task Empty_options_count_towards_the_per_block_limit()
     {
         using var stream = new MemoryStream([.. Section(), .. Interface(options: [.. Option(1, []), .. Option(1, [])])]);
-        var reader = PcapNgReader.Open(stream, options: new(maxOptionsPerBlock: 1, maxPacketBytes: 16777216, maxBlockBytes: 32 * 1024 * 1024, maxMetadataBytes: 64 * 1024 * 1024)) is PcapNgReader opened ? opened : throw new InvalidOperationException();
+        var options = new PcapNgReaderOptions(maxOptionsPerBlock: 1, maxPacketBytes: 1024, maxBlockBytes: 4096, maxMetadataBytes: 4096);
+        var reader = PcapNgReader.Open(stream, options) is PcapNgReader opened ? opened : throw new InvalidOperationException();
 
         var result = reader.ReadNext();
 
-        await Assert.That(result is PcapError error && error.Message.Contains("per-block limit 1")).IsTrue();
+        await Assert.That(result is PcapError { Value: PcapError.InvalidPcapNg
+            { Diagnostic: { Code: PcapNgDiagnosticCode.OptionCountLimit, FirstArgument: 1 }, ErrorOffset: 48 } }).IsTrue();
+        await Assert.That(reader.Interfaces).IsEmpty();
     }
 
     [Test]

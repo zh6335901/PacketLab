@@ -499,40 +499,6 @@ public class DecodeTcpTests
         }).Check(Config.QuickThrowOnFailure);
 
     [Test]
-    [Arguments(17)]
-    [Arguments(58)]
-    [Arguments(50)]
-    [Arguments(59)]
-    [Arguments(253)]
-    public async Task Other_ipv4_protocols_never_dispatch_tcp(byte next)
-    {
-        // Act
-        var frame = Ethernet(Frame(false, V4, next: next));
-
-        // Assert
-        var ip = frame.Payload is IPv4DecodeResult result && result is DecodedIPv4 decoded
-            ? decoded : throw new InvalidOperationException("Expected IPv4.");
-        await Assert.That(ip.Payload is TcpParseResult).IsFalse();
-    }
-
-    [Test]
-    [Arguments(17)]
-    [Arguments(58)]
-    [Arguments(50)]
-    [Arguments(59)]
-    [Arguments(253)]
-    public async Task Other_ipv6_protocols_never_dispatch_tcp(byte next)
-    {
-        // Act
-        var frame = Ethernet(Frame(true, V6, next: next));
-
-        // Assert
-        var ip = frame.Payload is IPv6DecodeResult result && result is DecodedIPv6 decoded
-            ? decoded : throw new InvalidOperationException("Expected IPv6.");
-        await Assert.That(ip.Payload is TcpParseResult).IsFalse();
-    }
-
-    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public void Ipv4_tcp_fragments_preserve_protocol_and_bytes(bool first) =>

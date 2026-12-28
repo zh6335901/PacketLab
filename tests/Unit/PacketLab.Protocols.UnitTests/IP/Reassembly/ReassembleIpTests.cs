@@ -275,55 +275,52 @@ public partial class ReassembleIpTests
     }
 
     [Test]
-    [Arguments(1, IpReassemblyStatus.ResourceLimit, 2L)]
-    [Arguments(2, IpReassemblyStatus.Complete, 1L)]
-    public async Task Full_datagram_table_rejects_new_identities_but_accepts_existing_fragments(
-        int preceding, IpReassemblyStatus expected, long datagramId)
+    public async Task Full_datagram_table_rejects_new_identities_but_accepts_existing_fragments()
     {
-        // Arrange
-        var packets = Packets(Fragment(4, 0, true, Payload[..16]), Fragment(4, 0, true, Payload[..16], 2),
-            Fragment(4, 16, false, Payload[16..]));
-        using var sequence = new FragmentSequence(packets, new(maxDatagrams: 1, maxBufferedBytes: 16 * 1024 * 1024, maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
-        for (int i = 0; i < preceding; i++) sequence.Next();
+        using var reassembler = new IpFragmentReassembler(new(maxDatagrams: 1, maxBufferedBytes: 1024,
+            maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
+        var pending = reassembler.Process(Fragment(4, 0, true, Payload[..16]))!;
 
-        // Act
-        sequence.Next();
+        var rejected = reassembler.Process(Fragment(4, 0, true, Payload[..16], id: 2))!;
+        var completed = reassembler.Process(Fragment(4, 16, false, Payload[16..]))!;
 
-        // Assert
-        await Assert.That(sequence.Updates.Single().Status).IsEqualTo(expected);
-        await Assert.That(sequence.Updates.Single().DatagramId).IsEqualTo(datagramId);
+        await Assert.That(rejected.Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
+        await Assert.That(rejected.DiagnosticCode).IsEqualTo(IpReassemblyDiagnosticCode.DatagramTableLimit);
+        await Assert.That(rejected.DatagramId).IsNotEqualTo(pending.DatagramId);
+        await Assert.That(completed.Status).IsEqualTo(IpReassemblyStatus.Complete);
+        await Assert.That(completed.DatagramId).IsEqualTo(pending.DatagramId);
     }
 
     [Test]
-    [Arguments(1, IpReassemblyStatus.ResourceLimit)]
-    [Arguments(2, IpReassemblyStatus.Pending)]
-    public async Task Buffer_limit_failure_releases_capacity_for_another_datagram(int preceding, IpReassemblyStatus expected)
+    public async Task Buffer_limit_failure_releases_capacity_for_another_datagram()
     {
-        // Arrange
-        var packets = Packets(Fragment(4, 0, true, Payload[..16]), Fragment(4, 16, false, Payload[16..]),
-            Fragment(4, 16, false, Payload[16..], 2));
-        using var sequence = new FragmentSequence(packets, new(maxBufferedBytes: 56, maxDatagrams: 1024, maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
-        for (int i = 0; i < preceding; i++) sequence.Next();
+        using var reassembler = new IpFragmentReassembler(new(maxDatagrams: 1024, maxBufferedBytes: 128,
+            maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
+        var payload = new byte[80];
+        var first = reassembler.Process(Fragment(4, 0, true, payload))!;
 
-        // Act
-        sequence.Next();
+        var rejected = reassembler.Process(Fragment(4, 80, false, payload))!;
+        var next = reassembler.Process(Fragment(4, 0, true, payload, id: 2))!;
 
-        // Assert
-        await Assert.That(sequence.Updates.Single().Status).IsEqualTo(expected);
+        await Assert.That(first.Status).IsEqualTo(IpReassemblyStatus.Pending);
+        await Assert.That(rejected.Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
+        await Assert.That(rejected.DiagnosticCode).IsEqualTo(IpReassemblyDiagnosticCode.BufferLimit);
+        await Assert.That(next.Status).IsEqualTo(IpReassemblyStatus.Pending);
     }
 
     [Test]
-    public async Task Single_datagram_limit_is_reported_before_buffering()
+    public async Task Oversized_datagram_leaves_buffer_capacity_for_a_valid_datagram()
     {
-        // Arrange
-        var packets = Packets(Fragment(4, 16, false, Payload[16..]));
-        using var sequence = new FragmentSequence(packets, new(maxDatagramBytes: 40, maxDatagrams: 1024, maxBufferedBytes: 16 * 1024 * 1024, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
+        using var reassembler = new IpFragmentReassembler(new(maxDatagrams: 1024, maxBufferedBytes: 64,
+            maxDatagramBytes: 44, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
 
-        // Act
-        sequence.Next();
+        var rejected = reassembler.Process(Fragment(4, 24, false, Payload[16..]))!;
+        reassembler.Process(Fragment(4, 0, true, Payload[..16], id: 2));
+        var completed = reassembler.Process(Fragment(4, 16, false, Payload[16..], id: 2))!;
 
-        // Assert
-        await Assert.That(sequence.Updates.Single().Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
+        await Assert.That(rejected.Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
+        await Assert.That(rejected.DiagnosticCode).IsEqualTo(IpReassemblyDiagnosticCode.DatagramByteLimit);
+        await Assert.That(completed.Status).IsEqualTo(IpReassemblyStatus.Complete);
     }
 
     [Test]
@@ -352,19 +349,17 @@ public partial class ReassembleIpTests
     [Test]
     public async Task Completion_releases_bytes_for_the_next_datagram()
     {
-        // Arrange
-        var packets = Packets(Fragment(4, 0, true, Payload[..16]), Fragment(4, 16, false, Payload[16..]),
-            Fragment(4, 0, true, Payload[..16], 2), Fragment(4, 16, false, Payload[16..], 2));
-        using var sequence = new FragmentSequence(packets, new(maxBufferedBytes: 64, maxDatagrams: 1024, maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
-        sequence.Next();
-        sequence.Next();
-        sequence.Next();
+        using var reassembler = new IpFragmentReassembler(new(maxDatagrams: 1024, maxBufferedBytes: 128,
+            maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
+        var payload = new byte[80];
+        reassembler.Process(Fragment(4, 0, true, payload));
+        var first = reassembler.Process(Fragment(4, 80, false, new byte[8]))!;
 
-        // Act
-        sequence.Next();
+        reassembler.Process(Fragment(4, 0, true, payload, id: 2));
+        var second = reassembler.Process(Fragment(4, 80, false, new byte[8], id: 2))!;
 
-        // Assert
-        await Assert.That(sequence.Updates.Single().Status).IsEqualTo(IpReassemblyStatus.Complete);
+        await Assert.That(first.Status).IsEqualTo(IpReassemblyStatus.Complete);
+        await Assert.That(second.Status).IsEqualTo(IpReassemblyStatus.Complete);
     }
 
     [Test]
@@ -474,32 +469,29 @@ public partial class ReassembleIpTests
     [Test]
     public async Task Aggregate_buffer_limit_applies_across_distinct_datagrams()
     {
-        // Arrange
-        var packets = Packets(Fragment(4, 16, false, Payload[16..]), Fragment(4, 16, false, Payload[16..], 2));
-        using var sequence = new FragmentSequence(packets, new(maxBufferedBytes: 55, maxDatagrams: 1024, maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
-        sequence.Next();
+        using var reassembler = new IpFragmentReassembler(new(maxDatagrams: 1024, maxBufferedBytes: 128,
+            maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
+        var payload = new byte[80];
+        var first = reassembler.Process(Fragment(4, 0, true, payload))!;
 
-        // Act
-        sequence.Next();
+        var second = reassembler.Process(Fragment(4, 0, true, payload, id: 2))!;
 
-        // Assert
-        var item = sequence.Updates.Single();
-        await Assert.That(item.Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
-        await Assert.That(item.DatagramId).IsEqualTo(2L);
+        await Assert.That(first.Status).IsEqualTo(IpReassemblyStatus.Pending);
+        await Assert.That(second.Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
+        await Assert.That(second.DiagnosticCode).IsEqualTo(IpReassemblyDiagnosticCode.BufferLimit);
+        await Assert.That(second.DatagramId).IsNotEqualTo(first.DatagramId);
     }
 
     [Test]
-    public async Task Header_storage_is_included_in_the_buffer_limit_before_payload_is_accepted()
+    public async Task Buffer_limit_includes_the_IP_header_even_when_the_payload_alone_fits()
     {
-        // Arrange
-        var packets = Packets(Fragment(4, 0, true, Payload[..16]));
-        using var sequence = new FragmentSequence(packets, new(maxBufferedBytes: 55, maxDatagrams: 1024, maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
+        using var reassembler = new IpFragmentReassembler(new(maxDatagrams: 1024, maxBufferedBytes: 32,
+            maxDatagramBytes: 65575, maxFragmentsPerDatagram: 1024, timeoutSeconds: 60));
 
-        // Act
-        sequence.Next();
+        var result = reassembler.Process(Fragment(4, 0, true, Payload[..16]))!;
 
-        // Assert
-        await Assert.That(sequence.Updates.Single().Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
+        await Assert.That(result.Status).IsEqualTo(IpReassemblyStatus.ResourceLimit);
+        await Assert.That(result.DiagnosticCode).IsEqualTo(IpReassemblyDiagnosticCode.BufferLimit);
     }
 
     [Test]
