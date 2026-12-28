@@ -190,12 +190,15 @@ internal sealed partial class RecordInspector : UserControl
         var coordinates = source.Coordinates;
         var fieldHeader = PanelHeading("M5 2V17Q5 21 9 21H14 M5 8H14 M14 5H20V11H14Z M14 17H20V23H14Z", Strings.ProtocolFields, origin);
         layerTabs = new WrapPanel { Margin = new Thickness(9, 5), ItemSpacing = 4 };
+        var vlanNumber = 0;
         foreach (var layer in view.Fields.Select(item => item.Layer).Distinct())
         {
             var first = view.Fields.First(item => item.Layer == layer);
             var button = CommandButton(Label(layer, 11, Muted, mono: true, weight: FontWeight.Normal), model!.ChooseFieldCommand, layer, first);
-            if (layer is "Ethernet" or "ARP" or "IPv4" or "IPv6" or "TCP" or "UDP")
+            if (layer is "Ethernet" or "LLC" or "SNAP" or "ARP" or "IPv4" or "IPv6" or "TCP" or "UDP")
                 AutomationProperties.SetAutomationId(button, $"ProtocolLayer-{layer}");
+            else if (first.Name == "TPID")
+                AutomationProperties.SetAutomationId(button, FormattableString.Invariant($"ProtocolLayer-VLAN-{++vlanNumber}"));
 
             button.Classes.Add("layer");
             button.Padding = new Thickness(7, 3);
@@ -209,6 +212,7 @@ internal sealed partial class RecordInspector : UserControl
         var tabBorder = LineBelow(layerTabs, default);
         var fieldContent = Vertical(0, fieldHeader, tabBorder, fieldList);
         var fieldCard = Card(fieldContent);
+        AutomationProperties.SetAutomationId(fieldCard, "ProtocolFieldsPanel");
         var bytesHeader = PanelHeading("M8 3L2 10L8 17 M16 3L22 10L16 17 M14 1L10 19", UIText.Format(Strings.EvidenceBytes, origin), $"{view.Bytes.Length} B · {coordinates}");
         hexView = new HexView(view.Bytes, compact: false, model!.PickByteCommand.Execute, tintAt: null)
         {
@@ -229,6 +233,7 @@ internal sealed partial class RecordInspector : UserControl
         };
         AutomationProperties.SetAutomationId(selectionDetails, "ByteSelectionDetails");
         var byteCard = Card(Vertical(0, bytesHeader, hexScroll, selectionDetails));
+        AutomationProperties.SetAutomationId(byteCard, "EvidenceBytesPanel");
         var panels = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
         panels.Children.Add(fieldCard);
         panels.Children.Add(byteCard);
@@ -283,6 +288,9 @@ internal sealed partial class RecordInspector : UserControl
             cells.ColumnSpacing = 7;
             var button = CommandButton(cells, model!.ChooseFieldCommand,
                 $"{item.Name} · {item.Value} · {item.Range?.Label ?? Strings.NoKnownOffset}", item);
+            if (item.Name is "EtherType" or "TPID" or "TCI" or "PCP" or "DEI" or "VID" or "Control" or "OUI" or "PID" or "TTL")
+                AutomationProperties.SetAutomationId(button, $"ProtocolField-{item.Name}");
+
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             button.Padding = new Thickness(12, 3, 10, 3);

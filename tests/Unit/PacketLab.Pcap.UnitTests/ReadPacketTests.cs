@@ -284,25 +284,21 @@ public class ReadPacketTests
     [Arguments("01000001", 16777217u)]
     [Arguments("00000080", 2147483648u)]
     [Arguments("FFFFFFFF", uint.MaxValue)]
-    public async Task Oversized_unsigned_lengths_are_rejected_before_large_allocation(string captured, uint expected)
+    public async Task Oversized_unsigned_lengths_are_rejected_without_reading_payload(string captured, uint expected)
     {
         // Arrange
         var bytes = PcapSamples.Replace(PcapSamples.Single("little-micro"), 16, "FFFFFFFF");
         bytes = PcapSamples.Replace(bytes, 32, captured);
-        using var stream = new MemoryStream(bytes);
+        using var stream = new ProbeStream(bytes) { FailAt = 40 };
         var openResult = PcapReader.Open(stream, PcapReaderOptions.Default);
         var reader = openResult is PcapReader opened ? opened : throw new InvalidOperationException();
-        var before = GC.GetAllocatedBytesForCurrentThread();
 
         // Act
         var errorResult = reader.ReadNext();
 
         // Assert
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         var error = await errorResult.ShouldFail(new PcapError.PacketLimitExceeded(24, 1, expected, 16 * 1024 * 1024));
         await Location(error, 32, 1);
-        // A generous bound avoids allocator-detail assertions while detecting a payload-sized allocation.
-        await Assert.That(allocated < 1024 * 1024).IsTrue();
     }
 
     [Test]

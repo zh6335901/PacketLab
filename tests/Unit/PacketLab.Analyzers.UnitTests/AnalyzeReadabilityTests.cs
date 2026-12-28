@@ -8,11 +8,11 @@ namespace PacketLab.Analyzers.UnitTests;
 public class AnalyzeReadabilityTests
 {
     [Test]
-    [Arguments("a ? 1 : b ? 2 : 3")]
-    [Arguments("a ? (b ? 1 : 2) : 3")]
-    [Arguments("(a ? b : c) ? 1 : 2")]
-    [Arguments("a ? 1 :\n b ? 2 : ((c ? 3 : 4))")]
-    public async Task Nested_decisions_report_one_warning_per_chain(string expression)
+    [Arguments("a ? 1 : b ? 2 : 3", 2)]
+    [Arguments("a ? (b ? 1 : 2) : 3", 2)]
+    [Arguments("(a ? b : c) ? 1 : 2", 12)]
+    [Arguments("a ? 1 :\n b ? 2 : ((c ? 3 : 4))", 2)]
+    public async Task Nested_decisions_report_one_warning_per_chain(string expression, int questionOffset)
     {
         // Act
         var diagnostics = await Analyze(expression);
@@ -20,7 +20,10 @@ public class AnalyzeReadabilityTests
         // Assert
         var diagnostic = diagnostics.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("PL0004");
-        await Assert.That(diagnostic.Location.SourceSpan.Length).IsEqualTo(1);
+        var source = diagnostic.Location.SourceTree!.GetText();
+        var expressionStart = source.ToString().IndexOf(expression, StringComparison.Ordinal);
+        await Assert.That(source.ToString(diagnostic.Location.SourceSpan)).IsEqualTo("?");
+        await Assert.That(diagnostic.Location.SourceSpan.Start - expressionStart).IsEqualTo(questionOffset);
     }
 
     [Test]

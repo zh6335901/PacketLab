@@ -11,46 +11,47 @@ namespace PacketLab.Analysis.IntegrationTests;
 public class AnalyzeTcpCaptureTests
 {
     [Test]
-    [Arguments("tcp-little", PcapByteOrder.LittleEndian)]
-    [Arguments("tcp-big", PcapByteOrder.BigEndian)]
-    public async Task Analysis_reads_all_records_in_order_through_eof_after_packet_diagnostics(string sample, PcapByteOrder order)
+    public async Task Both_byte_orders_preserve_packet_data_and_reach_the_valid_record_after_diagnostics()
     {
         // Arrange
-        using var stream = OpenSample(sample);
-        var reader = OpenReader(stream);
+        using var littleStream = OpenSample("tcp-little");
+        using var bigStream = OpenSample("tcp-big");
+        var little = OpenReader(littleStream);
+        var big = OpenReader(bigStream);
 
         // Act
-        var packets = Enumerable.Range(0, 16).Select(_ => ReadPacket(reader)).ToArray();
-        var terminal = reader.ReadNext();
+        var packets = Enumerable.Range(0, 16).Select(_ => ReadPacket(big)).ToArray();
+        var counterparts = Enumerable.Range(0, 16).Select(_ => ReadPacket(little)).ToArray();
 
         // Assert
-        await Assert.That(reader.Header.ByteOrder).IsEqualTo(order);
+        await Assert.That(little.Header.ByteOrder).IsEqualTo(PcapByteOrder.LittleEndian);
+        await Assert.That(big.Header.ByteOrder).IsEqualTo(PcapByteOrder.BigEndian);
+        await Assert.That(packets.Zip(counterparts).All(pair =>
+            pair.First.Timestamp == pair.Second.Timestamp &&
+            pair.First.OriginalLength == pair.Second.OriginalLength &&
+            pair.First.Data.Span.SequenceEqual(pair.Second.Data.Span))).IsTrue();
         await Assert.That(packets.Select(p => (int)p.Timestamp.Seconds).SequenceEqual(Enumerable.Range(1, 16))).IsTrue();
         await Assert.That(packets.All(p => p.OriginalLength == 70000u)).IsTrue();
-        await Assert.That(packets.All(p => Ethernet(PcapAnalysis.Decode(reader.Header, p)).Frame.Source.ToString() == "02:00:00:00:00:01")).IsTrue();
-        var last = Segment(Tcp(IPv6(Ethernet(PcapAnalysis.Decode(reader.Header, packets[^1]))).Payload));
+        await Assert.That(packets.All(p => Ethernet(PcapAnalysis.Decode(big.Header, p)).Frame.Source.ToString() == "02:00:00:00:00:01")).IsTrue();
+        var last = Segment(Tcp(IPv6(Ethernet(PcapAnalysis.Decode(big.Header, packets[^1]))).Payload));
         await Assert.That(last.IsComplete).IsTrue();
         await Assert.That(last.Checksum.Value).IsEqualTo(TcpChecksumStatus.Match);
         await Assert.That(Hex(last.Payload)).IsEqualTo("CAFE01");
-        await Assert.That(terminal is PcapEndOfFile).IsTrue();
+        await Assert.That(little.ReadNext() is PcapEndOfFile).IsTrue();
+        await Assert.That(big.ReadNext() is PcapEndOfFile).IsTrue();
     }
 
     [Test]
-    [Arguments("tcp-little", SampleRecord.MaximumHeader, 60, 63u, "CAFE01", TcpChecksumStatus.Match)]
-    [Arguments("tcp-big", SampleRecord.MaximumHeader, 60, 63u, "CAFE01", TcpChecksumStatus.Match)]
-    [Arguments("tcp-little", SampleRecord.InvalidOption, 24, 27u, "CAFE01", TcpChecksumStatus.Match)]
-    [Arguments("tcp-big", SampleRecord.InvalidOption, 24, 27u, "CAFE01", TcpChecksumStatus.Match)]
-    [Arguments("tcp-little", SampleRecord.SourceRoute, 20, 23u, "CAFE01", TcpChecksumStatus.Match)]
-    [Arguments("tcp-big", SampleRecord.SourceRoute, 20, 23u, "CAFE01", TcpChecksumStatus.Match)]
-    [Arguments("tcp-little", SampleRecord.ChangedPayload, 20, 23u, "CAFE00", TcpChecksumStatus.Mismatch)]
-    [Arguments("tcp-big", SampleRecord.ChangedPayload, 20, 23u, "CAFE00", TcpChecksumStatus.Mismatch)]
-    [Arguments("tcp-little", SampleRecord.ZeroChecksum, 20, 22u, "358A", TcpChecksumStatus.Match)]
-    [Arguments("tcp-big", SampleRecord.ZeroChecksum, 20, 22u, "358A", TcpChecksumStatus.Match)]
-    public async Task Ipv4_tcp_preserves_fields_boundaries_and_checksum(string sample, SampleRecord record,
+    [Arguments(SampleRecord.MaximumHeader, 60, 63u, "CAFE01", TcpChecksumStatus.Match)]
+    [Arguments(SampleRecord.InvalidOption, 24, 27u, "CAFE01", TcpChecksumStatus.Match)]
+    [Arguments(SampleRecord.SourceRoute, 20, 23u, "CAFE01", TcpChecksumStatus.Match)]
+    [Arguments(SampleRecord.ChangedPayload, 20, 23u, "CAFE00", TcpChecksumStatus.Mismatch)]
+    [Arguments(SampleRecord.ZeroChecksum, 20, 22u, "358A", TcpChecksumStatus.Match)]
+    public async Task Ipv4_tcp_preserves_fields_boundaries_and_checksum(SampleRecord record,
         int headerLength, uint declaredLength, string payload, TcpChecksumStatus checksum)
     {
         // Act
-        var tcp = Segment(Tcp(IPv4(ReadRecord(sample, record)).Payload));
+        var tcp = Segment(Tcp(IPv4(ReadRecord(record)).Payload));
 
         // Assert
         await Assert.That(tcp.Header.SourcePort).IsEqualTo((ushort)43981);
@@ -62,16 +63,13 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little", SampleRecord.ExtensionChain)]
-    [Arguments("tcp-big", SampleRecord.ExtensionChain)]
-    [Arguments("tcp-little", SampleRecord.AtomicFragment)]
-    [Arguments("tcp-big", SampleRecord.AtomicFragment)]
-    [Arguments("tcp-little", SampleRecord.FinalValidSegment)]
-    [Arguments("tcp-big", SampleRecord.FinalValidSegment)]
-    public async Task Ipv6_located_tcp_preserves_fields_boundaries_and_checksum(string sample, SampleRecord record)
+    [Arguments(SampleRecord.ExtensionChain)]
+    [Arguments(SampleRecord.AtomicFragment)]
+    [Arguments(SampleRecord.FinalValidSegment)]
+    public async Task Ipv6_located_tcp_preserves_fields_boundaries_and_checksum(SampleRecord record)
     {
         // Act
-        var tcp = Segment(Tcp(IPv6(ReadRecord(sample, record)).Payload));
+        var tcp = Segment(Tcp(IPv6(ReadRecord(record)).Payload));
 
         // Assert
         await Assert.That(tcp.Header.SourcePort).IsEqualTo((ushort)43981);
@@ -83,12 +81,10 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Maximum_tcp_header_retains_options_and_excludes_ip_trailing_bytes(string sample)
+    public async Task Maximum_tcp_header_retains_options_and_excludes_ip_trailing_bytes()
     {
         // Act
-        var ip = IPv4(ReadRecord(sample, SampleRecord.MaximumHeader));
+        var ip = IPv4(ReadRecord(SampleRecord.MaximumHeader));
 
         // Assert
         var tcp = Segment(Tcp(ip.Payload));
@@ -102,12 +98,10 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Ipv6_extensions_locate_tcp_and_keep_trailing_bytes_separate(string sample)
+    public async Task Ipv6_extensions_locate_tcp_and_keep_trailing_bytes_separate()
     {
         // Act
-        var ip = IPv6(ReadRecord(sample, SampleRecord.ExtensionChain));
+        var ip = IPv6(ReadRecord(SampleRecord.ExtensionChain));
 
         // Assert
         await Assert.That(ip.RemainingOffset).IsEqualTo(56);
@@ -116,36 +110,30 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Invalid_data_offset_is_retained_inside_ipv4(string sample)
+    public async Task Invalid_data_offset_is_retained_inside_ipv4()
     {
         // Act
-        var tcp = Tcp(IPv4(ReadRecord(sample, SampleRecord.InvalidDataOffset)).Payload);
+        var tcp = Tcp(IPv4(ReadRecord(SampleRecord.InvalidDataOffset)).Payload);
 
         // Assert
         await Assert.That(tcp is TcpParseResult.InvalidDataOffset { Header.DataOffset: 4, DeclaredLength: 23 }).IsTrue();
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Fixed_header_truncation_is_retained_inside_ipv6(string sample)
+    public async Task Fixed_header_truncation_is_retained_inside_ipv6()
     {
         // Act
-        var tcp = Tcp(IPv6(ReadRecord(sample, SampleRecord.TruncatedHeader)).Payload);
+        var tcp = Tcp(IPv6(ReadRecord(SampleRecord.TruncatedHeader)).Payload);
 
         // Assert
         await Assert.That(tcp is TcpParseResult.HeaderTruncated { DeclaredLength: 23, RemainingBytes.Length: 18 }).IsTrue();
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Options_truncation_retains_the_declared_header_length(string sample)
+    public async Task Options_truncation_retains_the_declared_header_length()
     {
         // Act
-        var tcp = Tcp(IPv4(ReadRecord(sample, SampleRecord.TruncatedOptions)).Payload);
+        var tcp = Tcp(IPv4(ReadRecord(SampleRecord.TruncatedOptions)).Payload);
 
         // Assert
         await Assert.That(tcp is TcpParseResult.OptionsTruncated
@@ -153,12 +141,10 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Payload_truncation_preserves_tcp_fields_without_claiming_a_checksum_result(string sample)
+    public async Task Payload_truncation_preserves_tcp_fields_without_claiming_a_checksum_result()
     {
         // Act
-        var tcp = Segment(Tcp(IPv6(ReadRecord(sample, SampleRecord.TruncatedPayload)).Payload));
+        var tcp = Segment(Tcp(IPv6(ReadRecord(SampleRecord.TruncatedPayload)).Payload));
 
         // Assert
         await Assert.That(tcp.Header.SourcePort).IsEqualTo((ushort)43981);
@@ -170,12 +156,10 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Malformed_option_has_a_structured_boundary_diagnostic(string sample)
+    public async Task Malformed_option_has_a_structured_boundary_diagnostic()
     {
         // Act
-        var tcp = Segment(Tcp(IPv4(ReadRecord(sample, SampleRecord.InvalidOption)).Payload));
+        var tcp = Segment(Tcp(IPv4(ReadRecord(SampleRecord.InvalidOption)).Payload));
 
         // Assert
         await Assert.That(tcp.Options.Items.Single().Value.Value)
@@ -183,12 +167,10 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Unknown_routing_destination_preserves_tcp_without_claiming_a_checksum_result(string sample)
+    public async Task Unknown_routing_destination_preserves_tcp_without_claiming_a_checksum_result()
     {
         // Act
-        var tcp = Segment(Tcp(IPv6(ReadRecord(sample, SampleRecord.UnknownRoutingDestination)).Payload));
+        var tcp = Segment(Tcp(IPv6(ReadRecord(SampleRecord.UnknownRoutingDestination)).Payload));
 
         // Assert
         await Assert.That(tcp.Header.SourcePort).IsEqualTo((ushort)43981);
@@ -200,36 +182,30 @@ public class AnalyzeTcpCaptureTests
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Ipv4_fragment_stops_before_tcp_decoding(string sample)
+    public async Task Ipv4_fragment_stops_before_tcp_decoding()
     {
         // Act
-        var ip = IPv4(ReadRecord(sample, SampleRecord.Ipv4Fragment));
+        var ip = IPv4(ReadRecord(SampleRecord.Ipv4Fragment));
 
         // Assert
         await Assert.That(ip.Payload is IPv4FragmentPayload { Protocol: 6, MoreFragments: true }).IsTrue();
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Ipv6_fragment_stops_before_tcp_decoding(string sample)
+    public async Task Ipv6_fragment_stops_before_tcp_decoding()
     {
         // Act
-        var ip = IPv6(ReadRecord(sample, SampleRecord.Ipv6Fragment));
+        var ip = IPv6(ReadRecord(SampleRecord.Ipv6Fragment));
 
         // Assert
         await Assert.That(ip.Payload is IPv6FragmentPayload { Fragment: { NextHeader: 6, MoreFragments: true } }).IsTrue();
     }
 
     [Test]
-    [Arguments("tcp-little")]
-    [Arguments("tcp-big")]
-    public async Task Invalid_extension_chain_stops_before_tcp_decoding(string sample)
+    public async Task Invalid_extension_chain_stops_before_tcp_decoding()
     {
         // Act
-        var ip = IPv6(ReadRecord(sample, SampleRecord.InvalidExtensionChain));
+        var ip = IPv6(ReadRecord(SampleRecord.InvalidExtensionChain));
 
         // Assert
         await Assert.That(ip.Payload is IPv6PayloadUnavailable { Reason: IPv6PayloadFailure.Invalid }).IsTrue();
@@ -249,9 +225,9 @@ public class AnalyzeTcpCaptureTests
         PcapReader.Open(stream, PcapReaderOptions.Default) is PcapReader reader ? reader : throw new InvalidOperationException("Expected a readable PCAP.");
     private static PcapPacket ReadPacket(PcapReader reader) =>
         reader.ReadNext() is PcapPacket packet ? packet : throw new InvalidOperationException("Expected another packet.");
-    private static DecodedEthernet ReadRecord(string sample, SampleRecord record)
+    private static DecodedEthernet ReadRecord(SampleRecord record)
     {
-        using var stream = OpenSample(sample);
+        using var stream = OpenSample("tcp-little");
         var reader = OpenReader(stream);
         for (var number = 1; number < (int)record; number++) ReadPacket(reader);
         return Ethernet(PcapAnalysis.Decode(reader.Header, ReadPacket(reader)));

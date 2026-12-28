@@ -3,13 +3,20 @@ using PacketLab.Protocols;
 using PacketLab.Protocols.Ethernet;
 using PacketLab.Protocols.IP.IPv4;
 using PacketLab.Protocols.IP.IPv6;
+using PacketLab.Protocols.IP.Reassembly;
 
 namespace PacketLab.Analysis.IpReassembly;
 
 public sealed class PacketInspection : IDisposable
 {
+    private readonly IpReassemblyAnalysisOptions options;
     private IpReassemblyAnalyzer? reassembly;
     private ulong clock;
+
+    public PacketInspection() : this(IpReassemblyAnalysisOptions.Default) { }
+
+    public PacketInspection(IpReassemblyAnalysisOptions options) =>
+        this.options = options ?? throw new ArgumentNullException(nameof(options));
 
     public void AdvanceTime(ulong? timestamp)
     {
@@ -22,40 +29,39 @@ public sealed class PacketInspection : IDisposable
 
     public ImmutableArray<IpReassemblyEvent> Expire(long recordNumber) => reassembly?.Expire(recordNumber) ?? [];
 
-    public ImmutableArray<IpReassemblyEvent> AnalyzePacket(long recordNumber, ProtocolDecodeResult decoding) => decoding.Value switch
+    public ImmutableArray<IpReassemblyEvent> AnalyzePacket(long recordNumber, ProtocolDecodeResult decoding)
     {
-        EthernetDecodeResult { Value: DecodedEthernet frame } => AnalyzeEthernet(recordNumber, frame),
-        _ => []
-    };
+        if (decoding.Value is not EthernetDecodeResult { Value: DecodedEthernet ethernet })
+            return [];
+
+        var fragment = ethernet.Payload.Value switch
+        {
+            IPv4DecodeResult { Value: DecodedIPv4 { Payload.Value: IPv4FragmentPayload payload } packet } =>
+                IpFragment.FromIPv4(ethernet.PayloadBytes, packet, payload),
+            IPv6DecodeResult { Value: DecodedIPv6 packet } => IpFragment.FromIPv6(ethernet.PayloadBytes, packet),
+            _ => null
+        };
+
+        if (fragment is null)
+            return [];
+
+        var vlan = new VlanStackKey(ethernet.Frame.Tags);
+
+        return GetReassembly().AddFragment(recordNumber, fragment, vlan);
+    }
 
     public ImmutableArray<IpReassemblyEvent> Finish(IpReassemblyAnalysisReason reason) => reassembly?.Finish(reason) ?? [];
 
     public void Dispose() => reassembly?.Dispose();
 
-    private ImmutableArray<IpReassemblyEvent> AnalyzeEthernet(long recordNumber, DecodedEthernet frame) => frame.Payload.Value switch
+    private IpReassemblyAnalyzer GetReassembly()
     {
-        IPv4DecodeResult { Value: DecodedIPv4 { Payload.Value: IPv4FragmentPayload fragment } packet } =>
-            GetReassembly().AddIPv4Fragment(recordNumber, frame.Frame.RemainingBytes, packet, fragment),
-        IPv6DecodeResult { Value: DecodedIPv6 packet } => AnalyzeIPv6(recordNumber, frame.Frame.RemainingBytes, packet),
-        _ => []
-    };
+        if (reassembly is null)
+        {
+            reassembly = new IpReassemblyAnalyzer(options);
+            reassembly.AdvanceTime(clock);
+        }
 
-    private ImmutableArray<IpReassemblyEvent> AnalyzeIPv6(long recordNumber, ReadOnlyMemory<byte> bytes, DecodedIPv6 packet)
-    {
-        var extension = packet.Extensions.FirstOrDefault(static header => header.Fragment is not null);
-
-        return extension is { Fragment: { } fragment } && packet.Capture is IPv6Payload.KnownLength
-            ? GetReassembly().AddIPv6Fragment(recordNumber, bytes, packet, extension, fragment)
-            : [];
-    }
-
-    private IpReassemblyAnalyzer GetReassembly() => reassembly ??= CreateReassemblyAt(clock);
-
-    private static IpReassemblyAnalyzer CreateReassemblyAt(ulong timestamp)
-    {
-        var analyzer = new IpReassemblyAnalyzer(IpReassemblyAnalysisOptions.Default);
-        analyzer.AdvanceTime(timestamp);
-
-        return analyzer;
+        return reassembly;
     }
 }

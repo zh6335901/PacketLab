@@ -115,19 +115,19 @@ public partial class AnalyzeIpReassemblyTests
     }
 
     [Test]
-    public async Task Atomic_datagram_does_not_inherit_another_identitys_record_limit()
+    public async Task Atomic_ipv6_fragment_bypasses_a_pending_datagrams_record_limit_for_the_same_key()
     {
         using var analyzer = new IpReassemblyAnalyzer(new(maxRecordsPerDatagram: 1, reassembly: IpReassemblyOptions.Default, maxRecordAge: 100000));
-        var first = IPv4Fragment(0, true, Payload[..16]);
-        var tail = IPv4Fragment(16, false, Payload[16..]);
-        analyzer.AddIPv4Fragment(1, first.Bytes, first.Packet, first.Payload);
-        analyzer.AddIPv4Fragment(2, tail.Bytes, tail.Packet, tail.Payload);
+        var first = IPv6Fragment(0, true, Payload[..16]);
+        analyzer.AddIPv6Fragment(1, first.Bytes, first.Packet, first.Extension, first.Fragment);
         var atomic = IPv6Fragment(0, false, Payload);
 
-        var result = analyzer.AddIPv6Fragment(3, atomic.Bytes, atomic.Packet, atomic.Extension, atomic.Fragment).Single();
+        var result = analyzer.AddIPv6Fragment(2, atomic.Bytes, atomic.Packet, atomic.Extension, atomic.Fragment).Single();
+        var pending = analyzer.Finish(IpReassemblyAnalysisReason.EndOfCapture).Single();
 
         await Assert.That(result.Status).IsEqualTo(IpReassemblyStatus.Atomic);
-        await Assert.That(result.RecordNumbers.SequenceEqual(new long[] { 3 })).IsTrue();
+        await Assert.That(result.RecordNumbers is [2]).IsTrue();
+        await Assert.That(pending.RecordNumbers is [1]).IsTrue();
     }
 
     [Test]

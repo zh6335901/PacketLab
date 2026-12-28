@@ -117,11 +117,11 @@ public class DecodeProtocolsTests
     [Arguments("0800", ArpPayload, typeof(IPv4DecodeResult))]
     [Arguments("0806", Ipv6Payload, typeof(ArpParseResult))]
     [Arguments("86DD", Ipv4Payload, typeof(IPv6DecodeResult))]
-    [Arguments("05DC", Ipv4Payload, typeof(EthernetParseResult.Ieee8023Length))]
+    [Arguments("05DC", Ipv4Payload, typeof(UndecodedLlc))]
     [Arguments("05DD", ArpPayload, typeof(EthernetParseResult.InvalidLengthOrType))]
     [Arguments("05FF", Ipv6Payload, typeof(EthernetParseResult.InvalidLengthOrType))]
     [Arguments("0600", Ipv4Payload, typeof(UnsupportedEtherType))]
-    [Arguments("8100", ArpPayload, typeof(UnsupportedEtherType))]
+    [Arguments("8100", ArpPayload, typeof(IPv4DecodeResult))]
     [Arguments("88B5", Ipv6Payload, typeof(UnsupportedEtherType))]
     public async Task Recognizable_payloads_follow_the_outer_field(string field, string payload, Type expected)
     {
@@ -136,7 +136,6 @@ public class DecodeProtocolsTests
     [Arguments("0800")]
     [Arguments("0806")]
     [Arguments("86DD")]
-    [Arguments("05DC")]
     [Arguments("05DD")]
     [Arguments("88B5")]
     public void Changing_the_payload_preserves_the_dispatch_type(string field) =>

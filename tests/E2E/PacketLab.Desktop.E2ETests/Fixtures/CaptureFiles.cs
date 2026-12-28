@@ -1,10 +1,20 @@
 using System.Buffers.Binary;
+using static PacketLab.Testing.EthernetFragmentSamples;
+using static PacketLab.Testing.PcapNgSamples;
 
 namespace PacketLab.Desktop.E2ETests.Fixtures;
 
 internal static class CaptureFiles
 {
     internal static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
+
+    internal static void WriteTaggedSnapFragments(string file, int version)
+    {
+        var (first, tail) = Fragments(version);
+        File.WriteAllBytes(file, [.. Section(), .. Interface(),
+            .. Packet(TaggedSnap(first, "88A800648100002A")),
+            .. Packet(TaggedSnap(tail, "88A8B0648100F02A"))]);
+    }
 
     internal static void WriteRepeatedCapture(string file, int count)
     {

@@ -1,4 +1,5 @@
 using static PacketLab.Cli.E2ETests.CliProcess;
+using static PacketLab.Testing.EthernetFragmentSamples;
 using static PacketLab.Testing.PcapNgSamples;
 
 namespace PacketLab.Cli.E2ETests;
@@ -89,18 +90,24 @@ public class InspectPcapNgReassemblyTests
         await Assert.That(result.Output.Contains("Expired;")).IsFalse();
     }
 
-    private static (byte[] First, byte[] Tail) Fragments(int version)
+    [Test]
+    [Arguments(4)]
+    [Arguments(6)]
+    public async Task Tagged_snap_fragments_share_only_their_ordered_vlan_identity(int version)
     {
-        const string firstPayload = "04D20035001800000102030405060708";
-        const string tailPayload = "090A0B0C0D0E0F10";
-        const string addresses = "0000000000000000000000000000000100000000000000000000000000000002";
-        var first = version == 4
-            ? "00000000000000000000000008004500002400012000401100000A0000000B000000" + firstPayload
-            : "00000000000000000000000086DD6000000000182C40" + addresses + "1100000100000001" + firstPayload;
-        var tail = version == 4
-            ? "00000000000000000000000008004500001C00010002401100000A0000000B000000" + tailPayload
-            : "00000000000000000000000086DD6000000000102C40" + addresses + "1100001000000001" + tailPayload;
+        var (first, tail) = Fragments(version);
+        using var file = new InputFile([.. Section(), .. Interface(),
+            .. Packet(TaggedSnap(first, "88A800648100002A")),
+            .. Packet(TaggedSnap(tail, "88A800658100002A")),
+            .. Packet(TaggedSnap(tail, "88A800648100002B")),
+            .. Packet(TaggedSnap(tail, "88A8B0648100F02A"))]);
 
-        return (Convert.FromHexString(first), Convert.FromHexString(tail));
+        var result = await Run("pcap", "inspect", file.Path);
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Output).Contains("Complete; records=[1,4]");
+        await Assert.That(result.Output).Contains("IncompleteAtEndOfFile; records=[2]");
+        await Assert.That(result.Output).Contains("IncompleteAtEndOfFile; records=[3]");
+        await Assert.That(result.Output).Contains("UDP src port 1234 dst port 53");
     }
 }

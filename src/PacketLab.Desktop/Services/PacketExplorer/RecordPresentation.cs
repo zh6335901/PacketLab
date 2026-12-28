@@ -1,3 +1,4 @@
+using PacketLab.Protocols.Ethernet;
 using PacketLab.Analysis.IpReassembly;
 using PacketLab.Desktop.Localization;
 using PacketLab.Desktop.Models.PacketExplorer;
@@ -33,6 +34,8 @@ internal readonly record struct RecordStatus(string Label, RecordTone Tone, bool
             return ForGroup(group);
         if ((issue & (PacketIssue.Invalid | PacketIssue.InvalidCaptureLength | PacketIssue.InvalidTime)) != 0)
             return new(Strings.StatusInvalidFields, RecordTone.Bad, ShowBadge: true);
+        if (issue.HasFlag(PacketIssue.ResourceLimit))
+            return new(Strings.StatusResourceLimit, RecordTone.Warn, ShowBadge: true);
         if (issue.HasFlag(PacketIssue.Truncated))
             return new(Strings.StatusTruncated, RecordTone.Warn, ShowBadge: true);
         if (issue.HasFlag(PacketIssue.Mismatch))
@@ -145,7 +148,7 @@ internal readonly record struct RecordStatus(string Label, RecordTone Tone, bool
     private static ReadOnlySpan<PacketIssue> IssueFlags =>
     [
         PacketIssue.Truncated, PacketIssue.Invalid, PacketIssue.Mismatch, PacketIssue.ChecksumUnavailable,
-        PacketIssue.Unsupported, PacketIssue.Unknown, PacketIssue.NoTime, PacketIssue.InvalidTime, PacketIssue.InvalidCaptureLength
+        PacketIssue.ResourceLimit, PacketIssue.Unsupported, PacketIssue.Unknown, PacketIssue.NoTime, PacketIssue.InvalidTime, PacketIssue.InvalidCaptureLength
     ];
 
     private static string IssueMessage(PacketIssue issue) => issue switch
@@ -156,6 +159,7 @@ internal readonly record struct RecordStatus(string Label, RecordTone Tone, bool
         PacketIssue.ChecksumUnavailable => Strings.IssueChecksumUnavailable,
         PacketIssue.Unsupported => Strings.IssueUnsupportedProtocol,
         PacketIssue.Unknown => Strings.IssueUnknownValues,
+        PacketIssue.ResourceLimit => UIText.Format(Strings.VlanTagLimit, EthernetParser.MaxTags),
         PacketIssue.NoTime => Strings.IssueNoTimestamp,
         PacketIssue.InvalidTime => Strings.IssueInvalidTimestamp,
         PacketIssue.InvalidCaptureLength => Strings.IssueInvalidCaptureLength,

@@ -75,55 +75,6 @@ internal sealed partial class PacketFields(byte[] bytes)
         _ => UIText.Format(Strings.UnknownEtherType, type)
     };
 
-    private void Ethernet(EthernetDecodeResult ethernet)
-    {
-        switch (ethernet.Value)
-        {
-            case DecodedEthernet decoded:
-                EthernetHeader(decoded.Frame.Source, decoded.Frame.Destination, "EtherType", EtherType(decoded.Frame.EtherType));
-                switch (decoded.Payload.Value)
-                {
-                    case ArpParseResult arp:
-                        Arp(arp, 14);
-                        break;
-
-                    case IPv4DecodeResult ip:
-                        IPv4(ip, 14);
-                        break;
-
-                    case IPv6DecodeResult ip:
-                        IPv6(ip, 14);
-                        break;
-
-                    case UnsupportedEtherType unsupported:
-                        Add(Strings.Payload, Strings.UnparsedPayload, Size(unsupported.Bytes.Length), 14, unsupported.Bytes.Length);
-                        break;
-                }
-                break;
-
-            case EthernetParseResult.Ieee8023Length length:
-                EthernetHeader(length.Source, length.Destination, Strings.IeeeLength, Size(length.Length));
-                Add(Strings.Payload, Strings.UnparsedIeeePayload, Size(length.RemainingBytes.Length), 14, length.RemainingBytes.Length);
-                break;
-
-            case EthernetParseResult.InvalidLengthOrType invalid:
-                EthernetHeader(invalid.Source, invalid.Destination, Strings.InvalidLengthType, $"0x{invalid.Value:X4}");
-                Add(Strings.Payload, Strings.UnparsedPayload, Size(invalid.RemainingBytes.Length), 14, invalid.RemainingBytes.Length);
-                break;
-
-            case EthernetParseResult.IncompleteHeader truncated:
-                Add("Ethernet", Strings.TruncatedHeader, UIText.Format(Strings.EthernetRequiredBytes, truncated.CapturedLength));
-                break;
-        }
-    }
-
-    private void EthernetHeader(MacAddress source, MacAddress destination, string label, string value)
-    {
-        Add("Ethernet", Strings.DestinationMac, destination.ToString(), 0, 6);
-        Add("Ethernet", Strings.SourceMac, source.ToString(), 6, 6);
-        Add("Ethernet", label, value, 12, 2);
-    }
-
     private void Arp(ArpParseResult arp, int start)
     {
         if (arp.Value is not ArpPacket packet)
@@ -210,7 +161,8 @@ internal sealed partial class PacketFields(byte[] bytes)
                 return PacketSummary.FromIPv4(ip);
 
             case IPv4ParseResult.IncompleteHeader failure:
-                Add("IPv4", Strings.TruncatedHeader, UIText.Format(Strings.RequiredAndCapturedBytes, failure.RequiredLength, failure.CapturedLength));
+                Add("IPv4", Strings.TruncatedHeader, UIText.Format(Strings.RequiredAndCapturedBytes, failure.RequiredLength, failure.CapturedLength),
+                    start, failure.CapturedLength);
                 break;
 
             case IPv4ParseResult.InvalidVersion invalid:
@@ -237,7 +189,8 @@ internal sealed partial class PacketFields(byte[] bytes)
             if (result.Value is IPv6ParseResult.InvalidVersion invalid)
                 Add("IPv6", Strings.InvalidVersion, invalid.Version.ToString(), start, 1);
             if (result.Value is IPv6ParseResult.IncompleteHeader failure)
-                Add("IPv6", Strings.TruncatedHeader, UIText.Format(Strings.RequiredAndCapturedBytes, failure.RequiredLength, failure.CapturedLength));
+                Add("IPv6", Strings.TruncatedHeader, UIText.Format(Strings.RequiredAndCapturedBytes, failure.RequiredLength, failure.CapturedLength),
+                    start, failure.CapturedLength);
 
             return new(default, default, PacketIssue.Invalid, Protocol.IPv6, SourcePort: 0, DestinationPort: 0, HasPorts: false, Detail: 0, IpVersion: 0);
         }

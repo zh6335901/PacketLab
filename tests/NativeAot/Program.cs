@@ -3,6 +3,7 @@ using PacketLab.Analysis.IpReassembly;
 using PacketLab.Analysis.Pcap;
 using PacketLab.Pcap;
 using PacketLab.Protocols.IP.IPv4;
+using PacketLab.Protocols.Ethernet;
 using PacketLab.Protocols.IP.IPv6;
 using PacketLab.Protocols.IP.Reassembly;
 
@@ -20,6 +21,7 @@ internal static class Program
             foreach (var sample in samples)
                 InspectPcap(sample);
             InspectPcapNg();
+            InspectTaggedSnap();
             ReassembleFragments();
 
             return 0;
@@ -74,6 +76,24 @@ internal static class Program
         if (count != 3)
             throw new InvalidOperationException("Expected three PCAPNG packets.");
     }
+
+    private static void InspectTaggedSnap()
+    {
+        using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "TestData", "PcapNg", "ethernet-vlan.pcapng"));
+        if (Capture.Open(stream) is not PcapNgReader reader || reader.ReadNext() is not PcapNgPacket first ||
+            PcapAnalysis.Decode(first) is not EthernetDecodeResult { Value: EthernetParseResult.VlanStop } ||
+            reader.ReadNext() is not PcapNgPacket next ||
+            PcapAnalysis.Decode(next) is not EthernetDecodeResult { Value: DecodedEthernet frame })
+            throw new InvalidOperationException("Could not read the tagged PCAPNG records.");
+
+        if (frame.Frame.Tags is not [{ Vid: 100 }, { Vid: 42 }] || frame.PayloadOffset != 30 ||
+            frame.PayloadBytes.Length != 20 || frame.Frame.TrailingBytes.Length != 2 ||
+            frame.Snap is not { Oui: 0, ProtocolId: 0x0800 } || frame.Payload is not IPv4DecodeResult { Value: DecodedIPv4 })
+            throw new InvalidOperationException("Unexpected tagged SNAP decoding.");
+
+        Console.WriteLine("PASS: Native AOT decoded double-tagged SNAP IPv4 after an incomplete tag.");
+    }
+
     private static void ReassembleFragments()
     {
         using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "TestData", "Pcap", "ip-reassembly-little.pcap"));

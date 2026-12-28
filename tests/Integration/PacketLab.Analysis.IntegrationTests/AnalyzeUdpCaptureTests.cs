@@ -11,38 +11,41 @@ namespace PacketLab.Analysis.IntegrationTests;
 public class AnalyzeUdpCaptureTests
 {
     [Test]
-    [Arguments("udp-little", PcapByteOrder.LittleEndian)]
-    [Arguments("udp-big", PcapByteOrder.BigEndian)]
-    public async Task Analysis_reads_all_records_in_order_through_eof_after_packet_diagnostics(string sample, PcapByteOrder order)
+    public async Task Both_byte_orders_preserve_packet_data_and_reach_the_valid_record_after_diagnostics()
     {
         // Arrange
-        using var stream = OpenSample(sample);
-        var reader = OpenReader(stream);
+        using var littleStream = OpenSample("udp-little");
+        using var bigStream = OpenSample("udp-big");
+        var little = OpenReader(littleStream);
+        var big = OpenReader(bigStream);
 
         // Act
-        var packets = Enumerable.Range(0, 14).Select(_ => ReadPacket(reader)).ToArray();
-        var terminal = reader.ReadNext();
+        var packets = Enumerable.Range(0, 14).Select(_ => ReadPacket(big)).ToArray();
+        var counterparts = Enumerable.Range(0, 14).Select(_ => ReadPacket(little)).ToArray();
 
         // Assert
-        await Assert.That(reader.Header.ByteOrder).IsEqualTo(order);
+        await Assert.That(little.Header.ByteOrder).IsEqualTo(PcapByteOrder.LittleEndian);
+        await Assert.That(big.Header.ByteOrder).IsEqualTo(PcapByteOrder.BigEndian);
+        await Assert.That(packets.Zip(counterparts).All(pair =>
+            pair.First.Timestamp == pair.Second.Timestamp &&
+            pair.First.OriginalLength == pair.Second.OriginalLength &&
+            pair.First.Data.Span.SequenceEqual(pair.Second.Data.Span))).IsTrue();
         await Assert.That(packets.Select(p => (int)p.Timestamp.Seconds).SequenceEqual(Enumerable.Range(1, 14))).IsTrue();
-        var last = Datagram(Udp(IPv6(Ethernet(PcapAnalysis.Decode(reader.Header, packets[^1]))).Payload));
+        var last = Datagram(Udp(IPv6(Ethernet(PcapAnalysis.Decode(big.Header, packets[^1]))).Payload));
         await Assert.That(last.Checksum.Value).IsEqualTo(UdpChecksumStatus.Match);
-        await Assert.That(terminal is PcapEndOfFile).IsTrue();
+        await Assert.That(little.ReadNext() is PcapEndOfFile).IsTrue();
+        await Assert.That(big.ReadNext() is PcapEndOfFile).IsTrue();
     }
 
     [Test]
-    [Arguments("udp-little", SampleRecord.PayloadWithSurplus, 11, 0x356e, 11u, "CAFE01", 2u, "AABB", UdpChecksumStatus.Match)]
-    [Arguments("udp-big", SampleRecord.PayloadWithSurplus, 11, 0x356e, 11u, "CAFE01", 2u, "AABB", UdpChecksumStatus.Match)]
-    [Arguments("udp-little", SampleRecord.AbsentIpv4Checksum, 8, 0, 8u, "", 0u, "", UdpChecksumStatus.NotPresent)]
-    [Arguments("udp-big", SampleRecord.AbsentIpv4Checksum, 8, 0, 8u, "", 0u, "", UdpChecksumStatus.NotPresent)]
-    [Arguments("udp-little", SampleRecord.ChangedPayload, 11, 0x356e, 11u, "CAFE00", 0u, "", UdpChecksumStatus.Mismatch)]
-    [Arguments("udp-big", SampleRecord.ChangedPayload, 11, 0x356e, 11u, "CAFE00", 0u, "", UdpChecksumStatus.Mismatch)]
-    public async Task Complete_ipv4_datagrams_preserve_fields_boundaries_and_checksum(string sample, SampleRecord record,
+    [Arguments(SampleRecord.PayloadWithSurplus, 11, 0x356e, 11u, "CAFE01", 2u, "AABB", UdpChecksumStatus.Match)]
+    [Arguments(SampleRecord.AbsentIpv4Checksum, 8, 0, 8u, "", 0u, "", UdpChecksumStatus.NotPresent)]
+    [Arguments(SampleRecord.ChangedPayload, 11, 0x356e, 11u, "CAFE00", 0u, "", UdpChecksumStatus.Mismatch)]
+    public async Task Complete_ipv4_datagrams_preserve_fields_boundaries_and_checksum(SampleRecord record,
         ushort length, ushort checksum, uint effectiveLength, string payload, uint surplusLength, string surplus, UdpChecksumStatus status)
     {
         // Act
-        var udp = Datagram(Udp(IPv4(ReadRecord(sample, record)).Payload));
+        var udp = Datagram(Udp(IPv4(ReadRecord(record)).Payload));
 
         // Assert
         await Assert.That(udp.Header).IsEqualTo(new UdpHeader(0, 4660, length, checksum));
@@ -56,21 +59,16 @@ public class AnalyzeUdpCaptureTests
     }
 
     [Test]
-    [Arguments("udp-little", SampleRecord.Ipv6Payload, 11, 0xc630, 11u, "CAFE01", 0u, "", UdpChecksumStatus.Match)]
-    [Arguments("udp-big", SampleRecord.Ipv6Payload, 11, 0xc630, 11u, "CAFE01", 0u, "", UdpChecksumStatus.Match)]
-    [Arguments("udp-little", SampleRecord.AtomicFragment, 8, 0x9235, 8u, "", 0u, "", UdpChecksumStatus.Match)]
-    [Arguments("udp-big", SampleRecord.AtomicFragment, 8, 0x9235, 8u, "", 0u, "", UdpChecksumStatus.Match)]
-    [Arguments("udp-little", SampleRecord.ZeroIpv6Checksum, 8, 0, 8u, "", 0u, "", UdpChecksumStatus.ZeroNotAllowed)]
-    [Arguments("udp-big", SampleRecord.ZeroIpv6Checksum, 8, 0, 8u, "", 0u, "", UdpChecksumStatus.ZeroNotAllowed)]
-    [Arguments("udp-little", SampleRecord.ZeroLength, 0, 0x923d, 8u, "", 0u, "", UdpChecksumStatus.Match)]
-    [Arguments("udp-big", SampleRecord.ZeroLength, 0, 0x923d, 8u, "", 0u, "", UdpChecksumStatus.Match)]
-    [Arguments("udp-little", SampleRecord.FinalValidDatagram, 8, 0x9235, 8u, "", 0u, "", UdpChecksumStatus.Match)]
-    [Arguments("udp-big", SampleRecord.FinalValidDatagram, 8, 0x9235, 8u, "", 0u, "", UdpChecksumStatus.Match)]
-    public async Task Complete_ipv6_datagrams_preserve_fields_boundaries_and_checksum(string sample, SampleRecord record,
+    [Arguments(SampleRecord.Ipv6Payload, 11, 0xc630, 11u, "CAFE01", 0u, "", UdpChecksumStatus.Match)]
+    [Arguments(SampleRecord.AtomicFragment, 8, 0x9235, 8u, "", 0u, "", UdpChecksumStatus.Match)]
+    [Arguments(SampleRecord.ZeroIpv6Checksum, 8, 0, 8u, "", 0u, "", UdpChecksumStatus.ZeroNotAllowed)]
+    [Arguments(SampleRecord.ZeroLength, 0, 0x923d, 8u, "", 0u, "", UdpChecksumStatus.Match)]
+    [Arguments(SampleRecord.FinalValidDatagram, 8, 0x9235, 8u, "", 0u, "", UdpChecksumStatus.Match)]
+    public async Task Complete_ipv6_datagrams_preserve_fields_boundaries_and_checksum(SampleRecord record,
         ushort length, ushort checksum, uint effectiveLength, string payload, uint surplusLength, string surplus, UdpChecksumStatus status)
     {
         // Act
-        var udp = Datagram(Udp(IPv6(ReadRecord(sample, record)).Payload));
+        var udp = Datagram(Udp(IPv6(ReadRecord(record)).Payload));
 
         // Assert
         await Assert.That(udp.Header).IsEqualTo(new UdpHeader(0, 4660, length, checksum));
@@ -84,12 +82,10 @@ public class AnalyzeUdpCaptureTests
     }
 
     [Test]
-    [Arguments("udp-little")]
-    [Arguments("udp-big")]
-    public async Task Invalid_udp_length_retains_header_and_available_bytes(string sample)
+    public async Task Invalid_udp_length_retains_header_and_available_bytes()
     {
         // Act
-        var result = Udp(IPv4(ReadRecord(sample, SampleRecord.InvalidLength)).Payload);
+        var result = Udp(IPv4(ReadRecord(SampleRecord.InvalidLength)).Payload);
 
         // Assert
         var error = result is UdpParseResult.InvalidLength invalid ? invalid
@@ -100,12 +96,10 @@ public class AnalyzeUdpCaptureTests
     }
 
     [Test]
-    [Arguments("udp-little")]
-    [Arguments("udp-big")]
-    public async Task Incomplete_ip_surplus_does_not_disable_complete_udp_checksum(string sample)
+    public async Task Incomplete_ip_surplus_does_not_disable_complete_udp_checksum()
     {
         // Act
-        var udp = Datagram(Udp(IPv6(ReadRecord(sample, SampleRecord.TruncatedSurplus)).Payload));
+        var udp = Datagram(Udp(IPv6(ReadRecord(SampleRecord.TruncatedSurplus)).Payload));
 
         // Assert
         await Assert.That(udp.Header).IsEqualTo(new UdpHeader(0, 4660, 8, 0x9235));
@@ -120,12 +114,10 @@ public class AnalyzeUdpCaptureTests
     }
 
     [Test]
-    [Arguments("udp-little")]
-    [Arguments("udp-big")]
-    public async Task Truncated_payload_retains_header_and_declared_length(string sample)
+    public async Task Truncated_payload_retains_header_and_declared_length()
     {
         // Act
-        var udp = Datagram(Udp(IPv4(ReadRecord(sample, SampleRecord.TruncatedPayload)).Payload));
+        var udp = Datagram(Udp(IPv4(ReadRecord(SampleRecord.TruncatedPayload)).Payload));
 
         // Assert
         await Assert.That(udp.Header).IsEqualTo(new UdpHeader(0, 4660, 11, 0x356e));
@@ -140,12 +132,10 @@ public class AnalyzeUdpCaptureTests
     }
 
     [Test]
-    [Arguments("udp-little")]
-    [Arguments("udp-big")]
-    public async Task Unknown_pseudo_header_preserves_udp_without_claiming_a_checksum_result(string sample)
+    public async Task Unknown_pseudo_header_preserves_udp_without_claiming_a_checksum_result()
     {
         // Act
-        var udp = Datagram(Udp(IPv6(ReadRecord(sample, SampleRecord.UnknownRoutingDestination)).Payload));
+        var udp = Datagram(Udp(IPv6(ReadRecord(SampleRecord.UnknownRoutingDestination)).Payload));
 
         // Assert
         await Assert.That(udp.Header).IsEqualTo(new UdpHeader(0, 4660, 8, 0x9235));
@@ -160,12 +150,10 @@ public class AnalyzeUdpCaptureTests
     }
 
     [Test]
-    [Arguments("udp-little")]
-    [Arguments("udp-big")]
-    public async Task Ipv6_fragment_preserves_fragment_metadata_and_bytes_without_decoding_udp(string sample)
+    public async Task Ipv6_fragment_preserves_fragment_metadata_and_bytes_without_decoding_udp()
     {
         // Act
-        var ip = IPv6(ReadRecord(sample, SampleRecord.Fragment));
+        var ip = IPv6(ReadRecord(SampleRecord.Fragment));
 
         // Assert
         var fragment = ip.Payload is IPv6FragmentPayload payload ? payload
@@ -176,12 +164,10 @@ public class AnalyzeUdpCaptureTests
     }
 
     [Test]
-    [Arguments("udp-little")]
-    [Arguments("udp-big")]
-    public async Task Jumbogram_preserves_the_entire_payload_and_effective_udp_length(string sample)
+    public async Task Jumbogram_preserves_the_entire_payload_and_effective_udp_length()
     {
         // Act
-        var udp = Datagram(Udp(IPv6(ReadRecord(sample, SampleRecord.Jumbogram)).Payload));
+        var udp = Datagram(Udp(IPv6(ReadRecord(SampleRecord.Jumbogram)).Payload));
 
         // Assert
         await Assert.That(udp.Header).IsEqualTo(new UdpHeader(0, 4660, 0, 0x9244));
@@ -209,9 +195,9 @@ public class AnalyzeUdpCaptureTests
         PcapReader.Open(stream, PcapReaderOptions.Default) is PcapReader reader ? reader : throw new InvalidOperationException("Expected a readable PCAP.");
     private static PcapPacket ReadPacket(PcapReader reader) =>
         reader.ReadNext() is PcapPacket packet ? packet : throw new InvalidOperationException("Expected another packet.");
-    private static DecodedEthernet ReadRecord(string sample, SampleRecord record)
+    private static DecodedEthernet ReadRecord(SampleRecord record)
     {
-        using var stream = OpenSample(sample);
+        using var stream = OpenSample("udp-little");
         var reader = OpenReader(stream);
         for (var number = 1; number < (int)record; number++) ReadPacket(reader);
         return Ethernet(PcapAnalysis.Decode(reader.Header, ReadPacket(reader)));

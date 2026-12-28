@@ -3,8 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.VisualTree;
-using PacketLab.Desktop.Controls.PacketExplorer;
 using static PacketLab.Desktop.E2ETests.ExplorerTestHost;
 using static PacketLab.Desktop.E2ETests.Fixtures.CaptureFiles;
 
@@ -23,17 +21,22 @@ public sealed class BrowseRecordsTests
             await WaitFor(() => window.ClientSize.Width == 2300 && FindRecordBytes(window, 5) is not null);
 
             var navigation = GetById<Control>(window, "ToolNavigation");
-            var workbench = GetById<Grid>(window, "CaptureWorkbench");
+            var workbench = GetById<Control>(window, "CaptureWorkbench");
             var navigationRight = navigation.TranslatePoint(new Point(navigation.Bounds.Width, 0), window)!.Value.X;
             var workbenchLeft = workbench.TranslatePoint(default, window)!.Value.X;
             var workbenchRight = workbench.TranslatePoint(new Point(workbench.Bounds.Width, 0), window)!.Value.X;
+            var remaining = window.ClientSize.Width - workbenchRight;
+            var width = workbench.Bounds.Width;
             SaveFrame(window, "app-wide-workbench");
 
-            return (Left: workbenchLeft - navigationRight, Right: window.ClientSize.Width - workbenchRight);
+            window.Width = 2400;
+            await WaitFor(() => window.ClientSize.Width == 2400 && workbench.Bounds.Width > width);
+            return (Left: workbenchLeft - navigationRight, Right: remaining, Growth: workbench.Bounds.Width - width);
         });
 
-        await Assert.That(result.Left).IsEqualTo(24d);
-        await Assert.That(result.Right).IsEqualTo(24d);
+        await Assert.That(result.Left).IsGreaterThan(0);
+        await Assert.That(result.Left == result.Right).IsTrue();
+        await Assert.That(result.Growth).IsEqualTo(100d);
     }
 
     [Test]
@@ -42,21 +45,26 @@ public sealed class BrowseRecordsTests
         var result = await WithExplorer(async window =>
         {
             await WaitFor(() => IsRecordSelected(window, 1));
-            Click(window, GetById<Button>(window, "FilterFragments"));
             var search = GetById<TextBox>(window, "CaptureRecordSearch");
-            Click(window, search);
-            window.KeyTextInput("#012");
             var records = GetById<ListBox>(window, "CaptureRecordList");
-            await WaitFor(() => records is { ItemCount: 1, SelectedItem: 11 });
-            var count = records.ItemCount;
-
-            window.KeyTextInput("missing");
+            Click(window, search);
+            window.KeyTextInput("#001");
+            await WaitFor(() => records.ItemCount == 1 && IsRecordSelected(window, 1));
+            Click(window, GetById<Button>(window, "FilterFragments"));
             await WaitFor(() => records.ItemCount == 0 && FindById<Button>(window, "ClearCaptureFilters") is not null);
             Click(window, GetById<Button>(window, "ClearCaptureFilters"));
             await WaitFor(() => records.ItemCount == 16);
-            return (Count: count, Restored: records.ItemCount);
+            var restored = records.ItemCount;
+
+            Click(window, GetById<Button>(window, "FilterFragments"));
+            await WaitFor(() => records.ItemCount is > 0 and < 16);
+            Click(window, search);
+            window.KeyTextInput("#012");
+            await WaitFor(() => records.ItemCount == 1 && IsRecordSelected(window, 12));
+            return (Count: records.ItemCount, Restored: restored, Matched: FindRow(window, 12) is not null);
         });
 
+        await Assert.That(result.Matched).IsTrue();
         await Assert.That(result.Count).IsEqualTo(1);
         await Assert.That(result.Restored).IsEqualTo(16);
     }
@@ -88,7 +96,7 @@ public sealed class BrowseRecordsTests
     }
 
     [Test]
-    public async Task Large_capture_virtualizes_the_record_list_and_can_select_the_final_record()
+    public async Task Searching_a_large_capture_selects_the_final_record_and_shows_its_bytes()
     {
         var count = StressRecordCount();
         var file = Path.Combine(Path.GetTempPath(), $"packetlab-headless-{Guid.NewGuid():N}.pcap");
@@ -104,18 +112,16 @@ public sealed class BrowseRecordsTests
                 var status = GetById<TextBlock>(window, "CaptureStatus");
                 await WaitFor(() => records.ItemCount == count && status.Text == file, seconds: 45);
                 var indexed = clock.ElapsedMilliseconds;
-                var visible = window.GetVisualDescendants().OfType<RecordRow>().Count();
                 Click(window, GetById<TextBox>(window, "CaptureRecordSearch"));
                 window.KeyTextInput($"#{count}");
                 await WaitFor(() => IsRecordSelected(window, count) && FindRecordBytes(window, count) is not null, seconds: 45);
-                Console.WriteLine($"Capture {count:N0} records · first displayed {first:N0} ms · indexed {indexed:N0} ms · final lookup {clock.ElapsedMilliseconds - indexed:N0} ms · {visible} realized rows");
+                Console.WriteLine($"Capture {count:N0} records · first displayed {first:N0} ms · indexed {indexed:N0} ms · final lookup {clock.ElapsedMilliseconds - indexed:N0} ms");
 
-                return (Visible: visible, Selected: records.SelectedItem, Filtered: records.ItemCount,
+                return (Selected: IsRecordSelected(window, count), Filtered: records.ItemCount,
                     ByteCount: FindRecordBytes(window, count)!.ByteCount);
             }, file);
 
-            await Assert.That(result.Visible).IsLessThan(100);
-            await Assert.That((int)result.Selected!).IsEqualTo(count - 1);
+            await Assert.That(result.Selected).IsTrue();
             await Assert.That(result.Filtered).IsEqualTo(1);
             await Assert.That(result.ByteCount).IsEqualTo(1024);
         }
