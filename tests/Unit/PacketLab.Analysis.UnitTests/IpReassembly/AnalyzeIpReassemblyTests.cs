@@ -114,48 +114,6 @@ public partial class AnalyzeIpReassemblyTests
         await Assert.That(analyzer.Finish(IpReassemblyAnalysisReason.EndOfCapture).IsEmpty).IsTrue();
     }
 
-    private static readonly IpReassemblyScope Vlan42 = new([new(0x8100, 42)]);
-    private static readonly IpReassemblyScope Vlan43 = new([new(0x8100, 43)]);
-    private static readonly IpReassemblyScope RemarkedVlan42 = new([new(0x8100, 0xB02A)]);
-
-    [Test]
-    public async Task IPv4_record_limits_apply_only_to_the_matching_vlan()
-    {
-        using var analyzer = new IpReassemblyAnalyzer(new(maxRecordsPerDatagram: 1, reassembly: IpReassemblyOptions.Default, maxRecordAge: 100000));
-        var first = IPv4Fragment(0, true, Payload[..16]);
-        var tail = IPv4Fragment(16, false, Payload[16..]);
-        analyzer.AddIPv4Fragment(1, first.Bytes, first.Packet, first.Payload, Vlan42);
-
-        var other = analyzer.AddIPv4Fragment(2, tail.Bytes, tail.Packet, tail.Payload, Vlan43).Single();
-        var limited = analyzer.AddIPv4Fragment(3, tail.Bytes, tail.Packet, tail.Payload, RemarkedVlan42);
-        var remaining = analyzer.Finish(IpReassemblyAnalysisReason.EndOfCapture).Single();
-
-        await Assert.That(other.Status).IsEqualTo(IpReassemblyStatus.Pending);
-        await Assert.That(limited.SelectMany(e => e.RecordNumbers).Order().SequenceEqual([1L, 3L])).IsTrue();
-        await Assert.That(limited.All(e => e.Status == IpReassemblyStatus.Discarded &&
-            e.Reason == IpReassemblyAnalysisReason.RecordAssociationLimit && e.Packet is null)).IsTrue();
-        await Assert.That(remaining.RecordNumbers is [2]).IsTrue();
-    }
-
-    [Test]
-    public async Task IPv6_record_limits_apply_only_to_the_matching_vlan()
-    {
-        using var analyzer = new IpReassemblyAnalyzer(new(maxRecordsPerDatagram: 1, reassembly: IpReassemblyOptions.Default, maxRecordAge: 100000));
-        var first = IPv6Fragment(0, true, Payload[..16]);
-        var tail = IPv6Fragment(16, false, Payload[16..]);
-        analyzer.AddIPv6Fragment(1, first.Bytes, first.Packet, first.Extension, first.Fragment, Vlan42);
-
-        var other = analyzer.AddIPv6Fragment(2, tail.Bytes, tail.Packet, tail.Extension, tail.Fragment, Vlan43).Single();
-        var limited = analyzer.AddIPv6Fragment(3, tail.Bytes, tail.Packet, tail.Extension, tail.Fragment, RemarkedVlan42);
-        var remaining = analyzer.Finish(IpReassemblyAnalysisReason.EndOfCapture).Single();
-
-        await Assert.That(other.Status).IsEqualTo(IpReassemblyStatus.Pending);
-        await Assert.That(limited.SelectMany(e => e.RecordNumbers).Order().SequenceEqual([1L, 3L])).IsTrue();
-        await Assert.That(limited.All(e => e.Status == IpReassemblyStatus.Discarded &&
-            e.Reason == IpReassemblyAnalysisReason.RecordAssociationLimit && e.Packet is null)).IsTrue();
-        await Assert.That(remaining.RecordNumbers is [2]).IsTrue();
-    }
-
     [Test]
     public async Task Atomic_ipv6_fragment_bypasses_a_pending_datagrams_record_limit_for_the_same_key()
     {

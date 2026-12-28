@@ -7,7 +7,7 @@ namespace PacketLab.Analysis.IpReassembly;
 
 public sealed class IpReassemblyAnalyzer : IDisposable
 {
-    private readonly IpFragmentReassembler reassembler;
+    private readonly ReassemblyTable<CaptureDatagramKey> table;
     private readonly IpReassemblyAnalysisOptions options;
     private readonly Dictionary<long, Association> associations = [];
     private bool disposed;
@@ -15,27 +15,27 @@ public sealed class IpReassemblyAnalyzer : IDisposable
     public IpReassemblyAnalyzer(IpReassemblyAnalysisOptions? options)
     {
         this.options = options ?? IpReassemblyAnalysisOptions.Default;
-        reassembler = new(this.options.Reassembly);
+        table = new(this.options.Reassembly);
     }
 
     public void AdvanceTime(ulong timestampNanoseconds)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        reassembler.AdvanceTime(timestampNanoseconds);
+        table.AdvanceTime(timestampNanoseconds);
     }
 
     public ImmutableArray<IpReassemblyEvent> Expire(long recordNumber)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var events = ImmutableArray.CreateBuilder<IpReassemblyEvent>();
-        foreach (var expired in reassembler.Expire())
+        foreach (var expired in table.Expire())
             EndAssociation(expired, IpReassemblyAnalysisReason.Protocol, events);
         foreach (var (id, association) in associations.ToArray())
         {
             if (recordNumber - association.FirstRecord < options.MaxRecordAge)
                 continue;
 
-            if (reassembler.Expire(id) is { } expired)
+            if (table.Expire(id) is { } expired)
                 EndAssociation(expired, IpReassemblyAnalysisReason.RecordAgeLimit, events);
         }
 
@@ -43,39 +43,28 @@ public sealed class IpReassemblyAnalyzer : IDisposable
     }
 
     public ImmutableArray<IpReassemblyEvent> AddIPv4Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv4 packet, IPv4FragmentPayload fragment) =>
-        AddIPv4Fragment(recordNumber, bytes, packet, fragment, default);
-
-    public ImmutableArray<IpReassemblyEvent> AddIPv4Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv4 packet, IPv4FragmentPayload fragment, IpReassemblyScope scope)
+        DecodedIPv4 packet, IPv4FragmentPayload fragment)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        var events = ImmutableArray.CreateBuilder<IpReassemblyEvent>();
-        var existing = reassembler.FindDatagram(packet, fragment, scope);
-        if (!DiscardAtRecordLimit(existing, recordNumber, events))
-        {
-            var update = reassembler.AddIPv4Fragment(bytes, packet, fragment, scope);
-            AssociateRecord(update, recordNumber, events);
-        }
 
-        return events.ToImmutable();
+        return AddFragment(recordNumber, IpFragment.FromIPv4(bytes, packet, fragment), VlanStackKey.Untagged);
     }
 
     public ImmutableArray<IpReassemblyEvent> AddIPv6Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment) =>
-        AddIPv6Fragment(recordNumber, bytes, packet, extension, fragment, default);
-
-    public ImmutableArray<IpReassemblyEvent> AddIPv6Fragment(long recordNumber, ReadOnlyMemory<byte> bytes,
-        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment, IpReassemblyScope scope)
+        DecodedIPv6 packet, IPv6ExtensionHeader extension, IPv6Fragment fragment)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+
+        return AddFragment(recordNumber, IpFragment.FromIPv6(bytes, packet, extension, fragment), VlanStackKey.Untagged);
+    }
+
+    internal ImmutableArray<IpReassemblyEvent> AddFragment(long recordNumber, IpFragment fragment, VlanStackKey vlan)
+    {
+        var key = new CaptureDatagramKey(vlan, fragment.Key);
         var events = ImmutableArray.CreateBuilder<IpReassemblyEvent>();
-        var existing = reassembler.FindDatagram(packet, fragment, scope);
+        var existing = fragment.IsAtomic ? null : table.FindDatagram(key);
         if (!DiscardAtRecordLimit(existing, recordNumber, events))
-        {
-            var update = reassembler.AddIPv6Fragment(bytes, packet, extension, fragment, scope);
-            AssociateRecord(update, recordNumber, events);
-        }
+            AssociateRecord(table.Add(key, fragment), recordNumber, events);
 
         return events.ToImmutable();
     }
@@ -86,7 +75,7 @@ public sealed class IpReassemblyAnalyzer : IDisposable
         if (datagramId is { } existing && associations.TryGetValue(existing, out var prior) &&
             prior.Pending && prior.Records.Count >= options.MaxRecordsPerDatagram)
         {
-            var discarded = reassembler.Discard(existing) ?? throw new InvalidOperationException("Missing reassembly state.");
+            var discarded = table.Discard(existing) ?? throw new InvalidOperationException("Missing reassembly state.");
             events.Add(new(prior.FirstRecord, [recordNumber], discarded, IpReassemblyAnalysisReason.RecordAssociationLimit));
             events.Add(new(prior.FirstRecord, [.. prior.Records], discarded, IpReassemblyAnalysisReason.RecordAssociationLimit));
             prior.Records.Clear();
@@ -106,7 +95,7 @@ public sealed class IpReassemblyAnalyzer : IDisposable
             state = new(recordNumber);
         var records = state.Pending ? Append(state.Records, recordNumber) : [recordNumber];
         events.Add(new(state.FirstRecord, records, update, state.Reason));
-        if (!reassembler.IsRetained(update.DatagramId))
+        if (!table.IsRetained(update.DatagramId))
             associations.Remove(update.DatagramId);
         else
         {
@@ -125,7 +114,7 @@ public sealed class IpReassemblyAnalyzer : IDisposable
         if (reason is not (IpReassemblyAnalysisReason.EndOfCapture or IpReassemblyAnalysisReason.EndOfSection or IpReassemblyAnalysisReason.Aborted))
             throw new ArgumentOutOfRangeException(nameof(reason));
 
-        var events = reassembler.Finish().Select(update =>
+        var events = table.Finish().Select(update =>
         {
             var state = associations[update.DatagramId];
 
@@ -138,7 +127,7 @@ public sealed class IpReassemblyAnalyzer : IDisposable
 
     public void Dispose()
     {
-        reassembler.Dispose();
+        table.Dispose();
         associations.Clear();
         disposed = true;
     }
@@ -159,6 +148,8 @@ public sealed class IpReassemblyAnalyzer : IDisposable
 
         return [.. records];
     }
+
+    private readonly record struct CaptureDatagramKey(VlanStackKey Vlan, IpDatagramKey Datagram);
 
     private sealed class Association(long firstRecord)
     {

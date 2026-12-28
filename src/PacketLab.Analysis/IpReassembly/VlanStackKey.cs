@@ -1,15 +1,17 @@
 using System.Collections.Immutable;
 using PacketLab.Protocols.Ethernet;
 
-namespace PacketLab.Protocols.IP.Reassembly;
+namespace PacketLab.Analysis.IpReassembly;
 
-public readonly record struct IpReassemblyScope
+internal readonly record struct VlanStackKey
 {
     private readonly ImmutableArray<VlanTag> tags;
 
-    public IpReassemblyScope(ImmutableArray<VlanTag> tags) => this.tags = tags;
+    internal static VlanStackKey Untagged => new([]);
 
-    public bool Equals(IpReassemblyScope other)
+    internal VlanStackKey(ImmutableArray<VlanTag> tags) => this.tags = tags;
+
+    public bool Equals(VlanStackKey other)
     {
         var left = tags.AsSpan();
         var right = other.tags.AsSpan();

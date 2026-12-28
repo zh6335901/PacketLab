@@ -64,6 +64,43 @@ public partial class ReassembleIpTests
     }
 
     [Test]
+    public async Task A_decoded_ipv4_tail_finds_and_completes_a_datagram_started_with_raw_bytes()
+    {
+        using var reassembler = new IpFragmentReassembler(IpReassemblyOptions.Default);
+        var first = reassembler.Process(Fragment(4, 0, true, Payload[..16]))!;
+        var tail = Fragment(4, 16, false, Payload[16..]);
+        if (DecodedIPv4.Decode(tail) is not DecodedIPv4 packet || packet.Payload is not IPv4FragmentPayload fragment)
+            throw new InvalidOperationException("Expected an IPv4 fragment.");
+
+        var pending = reassembler.FindDatagram(packet, fragment);
+        var completed = reassembler.AddIPv4Fragment(tail, packet, fragment);
+
+        await Assert.That(pending).IsEqualTo(first.DatagramId);
+        await Assert.That(completed.DatagramId).IsEqualTo(first.DatagramId);
+        await Assert.That(completed.Status).IsEqualTo(IpReassemblyStatus.Complete);
+        await Assert.That(completed.Packet!.Bytes.Span[20..].SequenceEqual(Payload)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_raw_ipv6_tail_completes_a_datagram_started_with_a_decoded_fragment()
+    {
+        using var reassembler = new IpFragmentReassembler(IpReassemblyOptions.Default);
+        var first = Fragment(6, 0, true, Payload[..16]);
+        var tail = Fragment(6, 16, false, Payload[16..]);
+        var packet = DecodedIPv6.Decode(first) is DecodedIPv6 parsed ? parsed : throw new InvalidOperationException();
+        var extension = packet.Extensions.Single();
+        var pending = reassembler.AddIPv6Fragment(first, packet, extension, extension.Fragment!);
+
+        var found = reassembler.FindDatagram(packet, extension.Fragment!);
+        var completed = reassembler.Process(tail)!;
+
+        await Assert.That(found).IsEqualTo(pending.DatagramId);
+        await Assert.That(completed.DatagramId).IsEqualTo(pending.DatagramId);
+        await Assert.That(completed.Status).IsEqualTo(IpReassemblyStatus.Complete);
+        await Assert.That(completed.Packet!.Bytes.Span[40..].SequenceEqual(Payload)).IsTrue();
+    }
+
+    [Test]
     public void Processing_truncated_ipv4_headers_returns_no_update() =>
         Prop.ForAll((byte length, bool more) =>
         {
